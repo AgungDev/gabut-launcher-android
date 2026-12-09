@@ -76,6 +76,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
@@ -112,7 +113,9 @@ fun HomeScreenView(
     onLaunchApp: (String) -> Unit,
     onCleanMemory: () -> Unit,
     onLockScreenShortcut: () -> Unit,
-    weatherService: WeatherService
+    weatherService: WeatherService,
+    onInteractiveDrag: ((Float) -> Unit)? = null,
+    onInteractiveDragEnd: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val colors = LocalCustomColors.current
@@ -157,20 +160,16 @@ fun HomeScreenView(
 
     val pagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
 
-    // NestedScrollConnection to intercept upward swipes ANYWHERE on Home Screen (including widgets & scrollable column)
-    val homeNestedScrollConnection = remember(onOpenAppDrawer) {
+    // NestedScrollConnection to track upward drags interactively in real time
+    val homeNestedScrollConnection = remember(onOpenAppDrawer, onInteractiveDrag, onInteractiveDragEnd) {
         object : NestedScrollConnection {
-            private var accumulatedUpDrag = 0f
-
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (source == NestedScrollSource.UserInput && available.y < 0f) {
-                    accumulatedUpDrag += available.y
-                    if (accumulatedUpDrag < -25f) {
-                        accumulatedUpDrag = 0f
+                    if (onInteractiveDrag != null) {
+                        onInteractiveDrag(available.y)
+                    } else {
                         onOpenAppDrawer()
                     }
-                } else if (available.y > 0f) {
-                    accumulatedUpDrag = 0f
                 }
                 return Offset.Zero
             }
@@ -181,13 +180,18 @@ fun HomeScreenView(
                 source: NestedScrollSource
             ): Offset {
                 if (source == NestedScrollSource.UserInput && available.y < 0f) {
-                    accumulatedUpDrag += available.y
-                    if (accumulatedUpDrag < -25f) {
-                        accumulatedUpDrag = 0f
+                    if (onInteractiveDrag != null) {
+                        onInteractiveDrag(available.y)
+                    } else {
                         onOpenAppDrawer()
                     }
                 }
                 return Offset.Zero
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                onInteractiveDragEnd?.invoke()
+                return super.onPostFling(consumed, available)
             }
         }
     }

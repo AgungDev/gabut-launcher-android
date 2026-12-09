@@ -96,9 +96,11 @@ fun HomeAppDrawerContainer(
 
     fun handleDragEnd() {
         val current = drawerProgress.value
-        if (lastDragVelocity < -40f || (lastDragVelocity <= 0f && current > 0.18f)) {
+        if (lastDragVelocity < -40f || (lastDragVelocity <= 0f && current > 0.22f)) {
+            // Dragged upward or pulled up past 22% -> Smoothly animate to App Drawer (1f)
             animateToTarget(1f)
-        } else if (lastDragVelocity > 40f || (lastDragVelocity >= 0f && current < 0.82f)) {
+        } else if (lastDragVelocity > 40f || (lastDragVelocity >= 0f && current < 0.78f)) {
+            // Dragged downward or pulled down -> Smoothly animate to Home Screen (0f)
             animateToTarget(0f)
         } else {
             animateToTarget(if (current > 0.5f) 1f else 0f)
@@ -150,7 +152,9 @@ fun HomeAppDrawerContainer(
                     onLaunchApp = onLaunchApp,
                     onCleanMemory = onCleanMemory,
                     onLockScreenShortcut = onLockScreenShortcut,
-                    weatherService = weatherService
+                    weatherService = weatherService,
+                    onInteractiveDrag = { deltaPx -> handleDragDelta(deltaPx) },
+                    onInteractiveDragEnd = { handleDragEnd() }
                 )
             }
 

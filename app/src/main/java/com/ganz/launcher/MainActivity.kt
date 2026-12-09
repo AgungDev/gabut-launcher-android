@@ -9,6 +9,7 @@ import android.content.IntentFilter
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -29,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.core.view.WindowCompat
 import com.ganz.launcher.core.design.theme.CustomLauncherColors
 import com.ganz.launcher.core.design.theme.DarkGlassPanel
 import com.ganz.launcher.core.design.theme.DarkMainBackground
@@ -100,6 +102,42 @@ class MainActivity : ComponentActivity() {
                     textSecondary = TextSecondary,
                     glassBorder = GlassBorderColor
                 )
+            }
+
+            // Determine if the theme background is dark or light
+            val isDarkTheme = remember(customColors.mainBackground) {
+                val red = customColors.mainBackground.red
+                val green = customColors.mainBackground.green
+                val blue = customColors.mainBackground.blue
+                val luminance = 0.299f * red + 0.587f * green + 0.114f * blue
+                luminance < 0.5f
+            }
+
+            // Update System Bars (Status Bar & 3-Button Navigation Bar) dynamically
+            DisposableEffect(isDarkTheme) {
+                val statusBarStyle = if (isDarkTheme) {
+                    SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                }
+
+                val navigationBarStyle = if (isDarkTheme) {
+                    SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                }
+
+                enableEdgeToEdge(
+                    statusBarStyle = statusBarStyle,
+                    navigationBarStyle = navigationBarStyle
+                )
+
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !isDarkTheme
+                    isAppearanceLightNavigationBars = !isDarkTheme
+                }
+
+                onDispose { }
             }
 
             // Load installed apps
