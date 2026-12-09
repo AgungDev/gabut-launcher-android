@@ -1,5 +1,6 @@
 package com.ganz.launcher.core.design.theme
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.compose.animation.core.animateFloatAsState
@@ -15,14 +16,17 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -30,6 +34,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ganz.launcher.R
+import kotlin.math.roundToInt
+
+val LocalBlurredWallpaper = staticCompositionLocalOf<ImageBitmap?> { null }
 
 @Composable
 fun FuturisticBackground(
@@ -40,14 +47,30 @@ fun FuturisticBackground(
     val context = LocalContext.current
     val colors = LocalCustomColors.current
 
-    val customWallpaperBitmap = remember(wallpaperUri) {
+    val rawWallpaperBitmap = remember(wallpaperUri) {
         if (wallpaperUri.isNotBlank()) {
             try {
                 val uri = Uri.parse(wallpaperUri)
                 val inputStream = context.contentResolver.openInputStream(uri)
                 val b = BitmapFactory.decodeStream(inputStream)
                 inputStream?.close()
-                b?.asImageBitmap()
+                b
+            } catch (e: Exception) {
+                null
+            }
+        } else {
+            try {
+                BitmapFactory.decodeResource(context.resources, R.drawable.bg)
+            } catch (e: Exception) {
+                null
+            }
+        }
+    }
+
+    val blurredWallpaperBitmap = remember(rawWallpaperBitmap) {
+        if (rawWallpaperBitmap != null) {
+            try {
+                fastBlur(rawWallpaperBitmap, scale = 0.25f, radius = 22)?.asImageBitmap()
             } catch (e: Exception) {
                 null
             }
@@ -56,35 +79,49 @@ fun FuturisticBackground(
         }
     }
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(colors.mainBackground)
-    ) {
-        if (customWallpaperBitmap != null) {
-            Image(
-                bitmap = customWallpaperBitmap,
-                contentDescription = "Custom Wallpaper",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
-            Image(
-                painter = painterResource(id = R.drawable.bg),
-                contentDescription = "Default Wallpaper",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
+    val rawWallpaperImageBitmap = remember(rawWallpaperBitmap) {
+        rawWallpaperBitmap?.asImageBitmap()
+    }
 
-        // Subtle dark translucent overlay over wallpaper for contrast
+    CompositionLocalProvider(LocalBlurredWallpaper provides blurredWallpaperBitmap) {
         Box(
-            modifier = Modifier
+            modifier = modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.20f))
-        )
+                .background(colors.mainBackground)
+        ) {
+            if (rawWallpaperImageBitmap != null) {
+                Image(
+                    bitmap = rawWallpaperImageBitmap,
+                    contentDescription = "Wallpaper",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Image(
+                    painter = painterResource(id = R.drawable.bg),
+                    contentDescription = "Default Wallpaper",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
 
-        content()
+            // Dark translucent overlay for contrast
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Black.copy(alpha = 0.25f),
+                                Color.Black.copy(alpha = 0.12f),
+                                Color.Black.copy(alpha = 0.32f)
+                            )
+                        )
+                    )
+            )
+
+            content()
+        }
     }
 }
 
@@ -97,36 +134,63 @@ fun GlassCard(
     content: @Composable BoxScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(cornerRadius)
+    val blurredWallpaper = LocalBlurredWallpaper.current
 
     Box(
         modifier = modifier
             .shadow(
-                elevation = 12.dp,
+                elevation = 16.dp,
                 shape = shape,
-                ambientColor = LocalCustomColors.current.primaryViolet.copy(alpha = 0.30f),
-                spotColor = LocalCustomColors.current.electricBlue.copy(alpha = 0.40f)
+                ambientColor = LocalCustomColors.current.primaryViolet.copy(alpha = 0.40f),
+                spotColor = LocalCustomColors.current.electricBlue.copy(alpha = 0.50f)
             )
             .clip(shape)
-            .background(
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        backgroundColor.copy(alpha = 0.82f),
-                        backgroundColor.copy(alpha = 0.62f)
+    ) {
+        // True Frosted Glass Blurred Wallpaper Layer (using matchParentSize to fit card bounds exactly)
+        if (blurredWallpaper != null) {
+            Image(
+                bitmap = blurredWallpaper,
+                contentDescription = "Blurred Glass Background",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize()
+            )
+        }
+
+        // Frosted Glass Tint & Specular Highlight Layer
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.25f),
+                            backgroundColor.copy(alpha = 0.68f),
+                            backgroundColor.copy(alpha = 0.85f),
+                            Color.Black.copy(alpha = 0.40f)
+                        )
                     )
                 )
-            )
-            .border(
-                width = 1.2.dp,
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        borderColor.copy(alpha = 0.50f),
-                        borderColor.copy(alpha = 0.15f),
-                        borderColor.copy(alpha = 0.40f)
-                    )
-                ),
-                shape = shape
-            )
-    ) {
+        )
+
+        // Specular Rim Border Layer (Crisp Reflected Light Edge)
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .border(
+                    width = 1.5.dp,
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.70f),
+                            borderColor.copy(alpha = 0.35f),
+                            Color.White.copy(alpha = 0.18f),
+                            Color.White.copy(alpha = 0.50f)
+                        )
+                    ),
+                    shape = shape
+                )
+        )
+
+        // Content Layer (Unblurred text, icons, buttons)
         content()
     }
 }
@@ -158,4 +222,239 @@ fun GlassButton(
         cornerRadius = cornerRadius,
         content = content
     )
+}
+
+/**
+ * Fast Stack Blur Algorithm for true cross-version hardware & software wallpaper blur.
+ */
+private fun fastBlur(sentBitmap: Bitmap, scale: Float, radius: Int): Bitmap? {
+    var bitmap = sentBitmap
+    val width = (bitmap.width * scale).roundToInt()
+    val height = (bitmap.height * scale).roundToInt()
+    if (width < 1 || height < 1) return null
+    bitmap = Bitmap.createScaledBitmap(bitmap, width, height, false)
+
+    val w = bitmap.width
+    val h = bitmap.height
+    val pix = IntArray(w * h)
+    bitmap.getPixels(pix, 0, w, 0, 0, w, h)
+
+    val wm = w - 1
+    val hm = h - 1
+    val wh = w * h
+    val div = radius + radius + 1
+
+    val r = IntArray(wh)
+    val g = IntArray(wh)
+    val b = IntArray(wh)
+    var rsum: Int
+    var gsum: Int
+    var bsum: Int
+    var x: Int
+    var y: Int
+    var i: Int
+    var p: Int
+    var yp: Int
+    var yi: Int
+    var yw: Int
+    val vmin = IntArray(Math.max(w, h))
+
+    var divsum = div + 1 shr 1
+    divsum *= divsum
+    val dv = IntArray(256 * divsum)
+    i = 0
+    while (i < 256 * divsum) {
+        dv[i] = i / divsum
+        i++
+    }
+
+    yi = 0
+    yw = 0
+
+    val stack = Array(div) { IntArray(3) }
+    var stackpointer: Int
+    var stackstart: Int
+    var rbs: Int
+    val r1 = radius + 1
+    var rsumin: Int
+    var gsumin: Int
+    var bsumin: Int
+    var rsumout: Int
+    var gsumout: Int
+    var bsumout: Int
+
+    y = 0
+    while (y < h) {
+        bsum = 0
+        gsum = bsum
+        rsum = gsum
+        bsumin = rsum
+        gsumin = bsumin
+        rsumin = gsumin
+        bsumout = rsumin
+        gsumout = bsumout
+        rsumout = gsumout
+        i = -radius
+        while (i <= radius) {
+            p = pix[yi + Math.min(wm, Math.max(i, 0))]
+            val sir = stack[i + radius]
+            sir[0] = p and 0xff0000 shr 16
+            sir[1] = p and 0x00ff00 shr 8
+            sir[2] = p and 0x0000ff
+            rbs = r1 - Math.abs(i)
+            rsum += sir[0] * rbs
+            gsum += sir[1] * rbs
+            bsum += sir[2] * rbs
+            if (i > 0) {
+                rsumin += sir[0]
+                gsumin += sir[1]
+                bsumin += sir[2]
+            } else {
+                rsumout += sir[0]
+                gsumout += sir[1]
+                bsumout += sir[2]
+            }
+            i++
+        }
+        stackpointer = radius
+
+        x = 0
+        while (x < w) {
+            r[yi] = dv[rsum]
+            g[yi] = dv[gsum]
+            b[yi] = dv[bsum]
+
+            rsum -= rsumout
+            gsum -= gsumout
+            bsum -= bsumout
+
+            stackstart = stackpointer - radius + div
+            val sir = stack[stackstart % div]
+
+            rsumout -= sir[0]
+            gsumout -= sir[1]
+            bsumout -= sir[2]
+
+            if (y == 0) {
+                vmin[x] = Math.min(x + radius + 1, wm)
+            }
+            p = pix[yw + vmin[x]]
+
+            sir[0] = p and 0xff0000 shr 16
+            sir[1] = p and 0x00ff00 shr 8
+            sir[2] = p and 0x0000ff
+
+            rsumin += sir[0]
+            gsumin += sir[1]
+            bsumin += sir[2]
+
+            rsum += rsumin
+            gsum += gsumin
+            bsum += bsumin
+
+            stackpointer = (stackpointer + 1) % div
+            val sir2 = stack[stackpointer % div]
+
+            rsumout += sir2[0]
+            gsumout += sir2[1]
+            bsumout += sir2[2]
+
+            rsumin -= sir2[0]
+            gsumin -= sir2[1]
+            bsumin -= sir2[2]
+
+            yi++
+            x++
+        }
+        yw += w
+        y++
+    }
+    x = 0
+    while (x < w) {
+        bsum = 0
+        gsum = bsum
+        rsum = gsum
+        bsumin = rsum
+        gsumin = bsumin
+        rsumin = gsumin
+        bsumout = rsumin
+        gsumout = bsumout
+        rsumout = gsumout
+        val yp2 = -radius * w
+        i = -radius
+        yp = yp2
+        while (i <= radius) {
+            yi = Math.max(0, yp) + x
+            val sir = stack[i + radius]
+            sir[0] = r[yi]
+            sir[1] = g[yi]
+            sir[2] = b[yi]
+            rbs = r1 - Math.abs(i)
+            rsum += r[yi] * rbs
+            gsum += g[yi] * rbs
+            bsum += b[yi] * rbs
+            if (i > 0) {
+                rsumin += sir[0]
+                gsumin += sir[1]
+                bsumin += sir[2]
+            } else {
+                rsumout += sir[0]
+                gsumout += sir[1]
+                bsumout += sir[2]
+            }
+            if (i < hm) {
+                yp += w
+            }
+            i++
+        }
+        yi = x
+        stackpointer = radius
+        y = 0
+        while (y < h) {
+            pix[yi] = -0x1000000 and pix[yi] or (dv[rsum] shl 16) or (dv[gsum] shl 8) or dv[bsum]
+            rsum -= rsumout
+            gsum -= gsumout
+            bsum -= bsumout
+
+            stackstart = stackpointer - radius + div
+            val sir = stack[stackstart % div]
+
+            rsumout -= sir[0]
+            gsumout -= sir[1]
+            bsumout -= sir[2]
+
+            if (x == 0) {
+                vmin[y] = Math.min(y + r1, hm) * w
+            }
+            p = x + vmin[y]
+
+            sir[0] = r[p]
+            sir[1] = g[p]
+            sir[2] = b[p]
+
+            rsumin += sir[0]
+            gsumin += sir[1]
+            bsumin += sir[2]
+
+            rsum += rsumin
+            gsum += gsumin
+            bsum += bsumin
+
+            stackpointer = (stackpointer + 1) % div
+            val sir2 = stack[stackpointer % div]
+
+            rsumout += sir2[0]
+            gsumout += sir2[1]
+            bsumout += sir2[2]
+
+            rsumin -= sir2[0]
+            gsumin -= sir2[1]
+            bsumin -= sir2[2]
+
+            yi += w
+            y++
+        }
+        x++
+    }
+    return Bitmap.createBitmap(pix, w, h, Bitmap.Config.ARGB_8888)
 }
