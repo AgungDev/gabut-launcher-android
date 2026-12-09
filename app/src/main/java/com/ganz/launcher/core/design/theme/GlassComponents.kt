@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -78,7 +79,26 @@ fun FuturisticBackground(
                 null
             }
         } else {
-            null
+            try {
+                val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                context.assets.open("bg.png").use { stream ->
+                    BitmapFactory.decodeStream(stream, null, options)
+                }
+                var sampleSize = 1
+                val maxDim = 1080
+                while (options.outWidth / sampleSize > maxDim || options.outHeight / sampleSize > maxDim) {
+                    sampleSize *= 2
+                }
+                val decodeOptions = BitmapFactory.Options().apply {
+                    inSampleSize = sampleSize
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                }
+                context.assets.open("bg.png").use { stream ->
+                    BitmapFactory.decodeStream(stream, null, decodeOptions)
+                }
+            } catch (e: Exception) {
+                null
+            }
         }
     }
 
@@ -113,16 +133,16 @@ fun FuturisticBackground(
                 )
             }
 
-            // Dark translucent overlay for contrast
+            // Dark translucent overlay for contrast & depth
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         brush = Brush.verticalGradient(
                             colors = listOf(
-                                Color.Black.copy(alpha = 0.25f),
-                                Color.Black.copy(alpha = 0.12f),
-                                Color.Black.copy(alpha = 0.32f)
+                                Color.Black.copy(alpha = 0.20f),
+                                Color.Black.copy(alpha = 0.08f),
+                                Color.Black.copy(alpha = 0.28f)
                             )
                         )
                     )
