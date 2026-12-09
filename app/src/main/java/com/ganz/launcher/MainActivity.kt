@@ -1,0 +1,251 @@
+package com.ganz.launcher
+
+import android.app.admin.DevicePolicyManager
+import android.content.BroadcastReceiver
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.Color as AndroidColor
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import com.ganz.launcher.core.design.theme.CustomLauncherColors
+import com.ganz.launcher.core.design.theme.DarkGlassPanel
+import com.ganz.launcher.core.design.theme.DarkMainBackground
+import com.ganz.launcher.core.design.theme.DarkSecondaryBackground
+import com.ganz.launcher.core.design.theme.GabutLauncherTheme
+import com.ganz.launcher.core.design.theme.GlassBorderColor
+import com.ganz.launcher.core.design.theme.PrimaryViolet
+import com.ganz.launcher.core.design.theme.TextPrimary
+import com.ganz.launcher.core.design.theme.TextSecondary
+import com.ganz.launcher.core.platform.AppInfo
+import com.ganz.launcher.core.platform.LauncherAdminReceiver
+import com.ganz.launcher.core.platform.PackageManagerHelper
+import com.ganz.launcher.data.LauncherPreferencesRepository
+import com.ganz.launcher.data.LauncherThemeSettings
+import com.ganz.launcher.feature.appdrawer.AppDrawerView
+import com.ganz.launcher.feature.home.HomeScreenView
+import com.ganz.launcher.feature.lockscreen.LockScreenView
+import com.ganz.launcher.feature.settings.SettingsView
+import com.ganz.launcher.feature.weather.WeatherService
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class MainActivity : ComponentActivity() {
+
+    companion object {
+        const val SCREEN_LOCK = 0
+        const val SCREEN_HOME = 1
+        const val SCREEN_APPDRAWER = 2
+        const val SCREEN_SETTINGS = 3
+    }
+
+    private lateinit var repository: LauncherPreferencesRepository
+    private val weatherService = WeatherService()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+
+        repository = LauncherPreferencesRepository(applicationContext)
+
+        setContent {
+            val scope = rememberCoroutineScope()
+
+            var currentScreen by remember { mutableIntStateOf(SCREEN_HOME) }
+            var installedApps by remember { mutableStateOf<List<AppInfo>>(emptyList()) }
+
+            val themeSettings by repository.themeSettingsFlow.collectAsState(initial = LauncherThemeSettings())
+            val favorites by repository.favoritesFlow.collectAsState(initial = emptySet())
+            val recents by repository.recentsFlow.collectAsState(initial = emptyList())
+
+            val customColors = remember(themeSettings) {
+                CustomLauncherColors(
+                    mainBackground = parseColorSafely(themeSettings.mainBgHex, DarkMainBackground),
+                    secondaryBackground = parseColorSafely(themeSettings.secBgHex, DarkSecondaryBackground),
+                    glassPanel = parseColorSafely(themeSettings.glassPanelHex, DarkGlassPanel),
+                    primaryViolet = parseColorSafely(themeSettings.violetHex, PrimaryViolet),
+                    electricBlue = parseColorSafely(themeSettings.blueHex, Color(0xFF287BFF)),
+                    accentCyan = parseColorSafely(themeSettings.cyanHex, Color(0xFF36CFFF)),
+                    textPrimary = TextPrimary,
+                    textSecondary = TextSecondary,
+                    glassBorder = GlassBorderColor
+                )
+            }
+
+            // Load installed apps
+            LaunchedEffect(Unit) {
+                withContext(Dispatchers.IO) {
+                    val apps = PackageManagerHelper.getInstalledApps(applicationContext)
+                    withContext(Dispatchers.Main) {
+                        installedApps = apps
+                    }
+                }
+            }
+
+            // Register app install/uninstall receiver
+            DisposableEffect(Unit) {
+                val receiver = object : BroadcastReceiver() {
+                    override fun onReceive(context: Context?, intent: Intent?) {
+                        scope.launch(Dispatchers.IO) {
+                            val apps = PackageManagerHelper.getInstalledApps(applicationContext)
+                            withContext(Dispatchers.Main) {
+                                installedApps = apps
+                            }
+                        }
+                    }
+                }
+                val filter = IntentFilter().apply {
+                    addAction(Intent.ACTION_PACKAGE_ADDED)
+                    addAction(Intent.ACTION_PACKAGE_REMOVED)
+                    addAction(Intent.ACTION_PACKAGE_CHANGED)
+                    addDataScheme("package")
+                }
+                registerReceiver(receiver, filter)
+
+                onDispose {
+                    unregisterReceiver(receiver)
+                }
+            }
+
+            // Back button navigation
+            BackHandler(enabled = currentScreen != SCREEN_HOME) {
+                currentScreen = SCREEN_HOME
+            }
+
+            GabutLauncherTheme(customColors = customColors) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = customColors.mainBackground
+                ) {
+                    when (currentScreen) {
+                        SCREEN_LOCK -> {
+                            LockScreenView(
+                                onUnlock = { currentScreen = SCREEN_HOME }
+                            )
+                        }
+
+                        SCREEN_HOME -> {
+                            HomeScreenView(
+                                installedApps = installedApps,
+                                favoritePackageNames = favorites,
+                                recentPackageNames = recents,
+                                onOpenAppDrawer = { currentScreen = SCREEN_APPDRAWER },
+                                onOpenSettings = { currentScreen = SCREEN_SETTINGS },
+                                onLaunchApp = { pkg ->
+                                    PackageManagerHelper.launchApp(this@MainActivity, pkg)
+                                    scope.launch { repository.addRecentApp(pkg) }
+                                },
+                                onCleanMemory = {
+                                    PackageManagerHelper.cleanLauncherMemory(this@MainActivity)
+                                },
+                                onLockScreenShortcut = {
+                                    lockScreenOrSimulate {
+                                        currentScreen = SCREEN_LOCK
+                                    }
+                                },
+                                weatherService = weatherService
+                            )
+                        }
+
+                        SCREEN_APPDRAWER -> {
+                            AppDrawerView(
+                                installedApps = installedApps,
+                                favoritePackageNames = favorites,
+                                onLaunchApp = { pkg ->
+                                    PackageManagerHelper.launchApp(this@MainActivity, pkg)
+                                    scope.launch { repository.addRecentApp(pkg) }
+                                },
+                                onToggleFavorite = { pkg ->
+                                    scope.launch {
+                                        if (favorites.contains(pkg)) {
+                                            repository.removeFavorite(pkg)
+                                        } else {
+                                            repository.addFavorite(pkg)
+                                        }
+                                    }
+                                },
+                                onBackToHome = { currentScreen = SCREEN_HOME }
+                            )
+                        }
+
+                        SCREEN_SETTINGS -> {
+                            SettingsView(
+                                themeSettings = themeSettings,
+                                onUpdateAutoTheme = { enabled ->
+                                    scope.launch { repository.setAutoTheme(enabled) }
+                                },
+                                onUpdateColors = { mainBg, secBg, glass, violet, blue, cyan ->
+                                    scope.launch {
+                                        repository.updateColors(mainBg, secBg, glass, violet, blue, cyan)
+                                    }
+                                },
+                                onSetWallpaperUri = { uri ->
+                                    scope.launch { repository.setWallpaperUri(uri) }
+                                },
+                                onResetDefaultTheme = {
+                                    scope.launch { repository.resetThemeToDefault() }
+                                },
+                                onBack = { currentScreen = SCREEN_HOME }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun lockScreenOrSimulate(onSimulate: () -> Unit) {
+        val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
+        val comp = ComponentName(this, LauncherAdminReceiver::class.java)
+
+        if (dpm != null && dpm.isAdminActive(comp)) {
+            try {
+                dpm.lockNow()
+            } catch (e: Exception) {
+                onSimulate()
+            }
+        } else {
+            // Offer to enable Device Admin or simulate lock screen
+            try {
+                val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
+                    putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, comp)
+                    putExtra(
+                        DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                        "Aktifkan izin ini untuk mengunci layar menggunakan shortcut Kunci Layar."
+                    )
+                }
+                startActivity(intent)
+            } catch (e: Exception) {
+                onSimulate()
+            }
+        }
+    }
+
+    private fun parseColorSafely(hex: String, defaultColor: Color): Color {
+        return try {
+            Color(AndroidColor.parseColor(hex))
+        } catch (e: Exception) {
+            defaultColor
+        }
+    }
+}
