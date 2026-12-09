@@ -38,10 +38,8 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -55,7 +53,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -69,7 +66,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.graphics.drawable.toBitmap
+import androidx.compose.ui.window.Dialog
 import com.ganz.launcher.core.design.theme.GlassCard
 import com.ganz.launcher.core.design.theme.LocalCustomColors
 import com.ganz.launcher.core.platform.AppInfo
@@ -177,7 +174,7 @@ fun AppDrawerView(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.mainBackground.copy(alpha = 0.96f))
+            .background(colors.mainBackground.copy(alpha = 0.92f))
             .nestedScroll(nestedScrollConnection)
     ) {
         Column(
@@ -395,35 +392,61 @@ fun AppDrawerView(
             }
         }
 
-        // App Options Context Menu Dialog
+        // App Options Context Menu Frosted Glass Dialog
         selectedAppForMenu?.let { app ->
             val isFav = favoritePackageNames.contains(app.packageName)
-            AlertDialog(
-                onDismissRequest = { selectedAppForMenu = null },
-                containerColor = colors.secondaryBackground,
-                titleContentColor = colors.textPrimary,
-                textContentColor = colors.textSecondary,
-                title = {
-                    Text(
-                        text = app.label,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp
-                    )
-                },
-                text = {
+            Dialog(
+                onDismissRequest = { selectedAppForMenu = null }
+            ) {
+                GlassCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    cornerRadius = 24.dp
+                ) {
                     Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
+                        // Header with App Icon & Label
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            val iconBitmap = app.iconBitmap
+                            if (iconBitmap != null) {
+                                Image(
+                                    bitmap = iconBitmap,
+                                    contentDescription = app.label,
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                            }
+                            Text(
+                                text = app.label,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 18.sp,
+                                color = colors.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
                         // Action 1: Open
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(colors.glassPanel.copy(alpha = 0.5f))
                                 .clickable {
                                     selectedAppForMenu = null
                                     onLaunchApp(app.packageName)
                                 }
-                                .padding(vertical = 8.dp),
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
@@ -433,18 +456,24 @@ fun AppDrawerView(
                                 modifier = Modifier.size(20.dp)
                             )
                             Spacer(modifier = Modifier.width(12.dp))
-                            Text(text = "Buka Aplikasi", color = colors.textPrimary)
+                            Text(
+                                text = "Buka Aplikasi",
+                                color = colors.textPrimary,
+                                fontWeight = FontWeight.Medium
+                            )
                         }
 
                         // Action 2: Toggle Favorite
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(colors.glassPanel.copy(alpha = 0.5f))
                                 .clickable {
                                     selectedAppForMenu = null
                                     onToggleFavorite(app.packageName)
                                 }
-                                .padding(vertical = 8.dp),
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
@@ -456,19 +485,22 @@ fun AppDrawerView(
                             Spacer(modifier = Modifier.width(12.dp))
                             Text(
                                 text = if (isFav) "Hapus dari Favorit" else "Tambah ke Favorit",
-                                color = colors.textPrimary
+                                color = colors.textPrimary,
+                                fontWeight = FontWeight.Medium
                             )
                         }
 
-                        // Action 3: App Info
+                        // Action 3: App Details
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(colors.glassPanel.copy(alpha = 0.5f))
                                 .clickable {
                                     selectedAppForMenu = null
                                     PackageManagerHelper.openAppDetails(context, app.packageName)
                                 }
-                                .padding(vertical = 8.dp),
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
@@ -478,18 +510,24 @@ fun AppDrawerView(
                                 modifier = Modifier.size(20.dp)
                             )
                             Spacer(modifier = Modifier.width(12.dp))
-                            Text(text = "Detail Aplikasi", color = colors.textPrimary)
+                            Text(
+                                text = "Detail Aplikasi",
+                                color = colors.textPrimary,
+                                fontWeight = FontWeight.Medium
+                            )
                         }
 
-                        // Action 4: Uninstall
+                        // Action 4: Uninstall App
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFFFF5252).copy(alpha = 0.2f))
                                 .clickable {
                                     selectedAppForMenu = null
                                     PackageManagerHelper.uninstallApp(context, app.packageName)
                                 }
-                                .padding(vertical = 8.dp),
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
@@ -499,16 +537,32 @@ fun AppDrawerView(
                                 modifier = Modifier.size(20.dp)
                             )
                             Spacer(modifier = Modifier.width(12.dp))
-                            Text(text = "Copot Pemasangan", color = Color(0xFFFF5252))
+                            Text(
+                                text = "Copot Pemasangan",
+                                color = Color(0xFFFF5252),
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        // Close Action
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { selectedAppForMenu = null }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Tutup",
+                                color = colors.textSecondary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
-                },
-                confirmButton = {
-                    TextButton(onClick = { selectedAppForMenu = null }) {
-                        Text(text = "Tutup", color = colors.primaryViolet)
-                    }
                 }
-            )
+            }
         }
     }
 }
