@@ -17,12 +17,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ganz.launcher.core.design.theme.FuturisticBackground
 import com.ganz.launcher.core.design.widget.LauncherWidgetInfo
 import com.ganz.launcher.core.platform.AppInfo
+import com.ganz.launcher.core.platform.NotificationShadeHelper
 import com.ganz.launcher.feature.appdrawer.AppDrawerView
 import com.ganz.launcher.feature.weather.WeatherService
 import kotlinx.coroutines.launch
@@ -46,6 +48,7 @@ fun HomeAppDrawerContainer(
     weatherService: WeatherService,
     onAppDrawerStateChanged: (Boolean) -> Unit
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val configuration = LocalConfiguration.current
@@ -96,11 +99,15 @@ fun HomeAppDrawerContainer(
 
     fun handleDragEnd() {
         val current = drawerProgress.value
-        if (lastDragVelocity < -40f || (lastDragVelocity <= 0f && current > 0.22f)) {
-            // Dragged upward or pulled up past 22% -> Smoothly animate to App Drawer (1f)
+        if (current <= 0.05f && lastDragVelocity > 40f) {
+            // Swiped down on Home Screen -> Open Android Notification Shade
+            NotificationShadeHelper.expandNotificationShade(context)
+            animateToTarget(0f)
+        } else if (lastDragVelocity < -40f || (lastDragVelocity <= 0f && current > 0.22f)) {
+            // Dragged upward -> Smoothly animate to App Drawer (1f)
             animateToTarget(1f)
         } else if (lastDragVelocity > 40f || (lastDragVelocity >= 0f && current < 0.78f)) {
-            // Dragged downward or pulled down -> Smoothly animate to Home Screen (0f)
+            // Dragged downward -> Smoothly animate to Home Screen (0f)
             animateToTarget(0f)
         } else {
             animateToTarget(if (current > 0.5f) 1f else 0f)
@@ -154,7 +161,10 @@ fun HomeAppDrawerContainer(
                     onLockScreenShortcut = onLockScreenShortcut,
                     weatherService = weatherService,
                     onInteractiveDrag = { deltaPx -> handleDragDelta(deltaPx) },
-                    onInteractiveDragEnd = { handleDragEnd() }
+                    onInteractiveDragEnd = { handleDragEnd() },
+                    onExpandNotificationShade = {
+                        NotificationShadeHelper.expandNotificationShade(context)
+                    }
                 )
             }
 

@@ -115,7 +115,8 @@ fun HomeScreenView(
     onLockScreenShortcut: () -> Unit,
     weatherService: WeatherService,
     onInteractiveDrag: ((Float) -> Unit)? = null,
-    onInteractiveDragEnd: (() -> Unit)? = null
+    onInteractiveDragEnd: (() -> Unit)? = null,
+    onExpandNotificationShade: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val colors = LocalCustomColors.current
@@ -160,15 +161,21 @@ fun HomeScreenView(
 
     val pagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
 
-    // NestedScrollConnection to track upward drags interactively in real time
-    val homeNestedScrollConnection = remember(onOpenAppDrawer, onInteractiveDrag, onInteractiveDragEnd) {
+    // NestedScrollConnection to track upward drags (for App Drawer) and downward drags (for Notification Shade)
+    val homeNestedScrollConnection = remember(onOpenAppDrawer, onExpandNotificationShade, onInteractiveDrag, onInteractiveDragEnd) {
         object : NestedScrollConnection {
+            private var accumulatedDownDrag = 0f
+
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput && available.y < 0f) {
-                    if (onInteractiveDrag != null) {
-                        onInteractiveDrag(available.y)
-                    } else {
-                        onOpenAppDrawer()
+                if (source == NestedScrollSource.UserInput) {
+                    if (available.y < 0f) {
+                        onInteractiveDrag?.invoke(available.y)
+                    } else if (available.y > 0f) {
+                        accumulatedDownDrag += available.y
+                        if (accumulatedDownDrag > 45f) {
+                            accumulatedDownDrag = 0f
+                            onExpandNotificationShade?.invoke()
+                        }
                     }
                 }
                 return Offset.Zero
@@ -179,17 +186,22 @@ fun HomeScreenView(
                 available: Offset,
                 source: NestedScrollSource
             ): Offset {
-                if (source == NestedScrollSource.UserInput && available.y < 0f) {
-                    if (onInteractiveDrag != null) {
-                        onInteractiveDrag(available.y)
-                    } else {
-                        onOpenAppDrawer()
+                if (source == NestedScrollSource.UserInput) {
+                    if (available.y < 0f) {
+                        onInteractiveDrag?.invoke(available.y)
+                    } else if (available.y > 0f) {
+                        accumulatedDownDrag += available.y
+                        if (accumulatedDownDrag > 45f) {
+                            accumulatedDownDrag = 0f
+                            onExpandNotificationShade?.invoke()
+                        }
                     }
                 }
                 return Offset.Zero
             }
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                accumulatedDownDrag = 0f
                 onInteractiveDragEnd?.invoke()
                 return super.onPostFling(consumed, available)
             }
