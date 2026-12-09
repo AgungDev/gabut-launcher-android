@@ -44,6 +44,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ganz.launcher.core.design.theme.FuturisticBackground
@@ -56,6 +57,8 @@ import java.util.Locale
 
 @Composable
 fun LockScreenView(
+    wallpaperUri: String = "",
+    topPadding: Dp = 0.dp,
     onUnlock: () -> Unit
 ) {
     val colors = LocalCustomColors.current
@@ -71,7 +74,7 @@ fun LockScreenView(
 
     val hourFormat = SimpleDateFormat("HH", Locale.ROOT)
     val minuteFormat = SimpleDateFormat("mm", Locale.ROOT)
-    val dateFormat = SimpleDateFormat("EEE, dd MMM yyyy", Locale("id", "ID"))
+    val dateFormat = SimpleDateFormat("EEE, dd MMM yyyy", Locale.getDefault())
 
     val hourString = hourFormat.format(currentTime)
     val minuteString = minuteFormat.format(currentTime)
@@ -97,7 +100,7 @@ fun LockScreenView(
         label = "ring_scale"
     )
 
-    FuturisticBackground {
+    FuturisticBackground(wallpaperUri = wallpaperUri) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -112,7 +115,8 @@ fun LockScreenView(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 24.dp, vertical = 16.dp),
+                    .padding(horizontal = 24.dp, vertical = 16.dp)
+                    .padding(top = topPadding),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 // Top Status Bar

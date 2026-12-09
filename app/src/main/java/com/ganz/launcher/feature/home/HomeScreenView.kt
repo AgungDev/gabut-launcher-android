@@ -1,12 +1,15 @@
 package com.ganz.launcher.feature.home
 
 import android.content.Context
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,11 +19,23 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AspectRatio
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
@@ -32,8 +47,12 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.WbSunny
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,8 +62,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
@@ -52,6 +75,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
@@ -60,19 +84,29 @@ import com.ganz.launcher.core.design.theme.FuturisticBackground
 import com.ganz.launcher.core.design.theme.GlassButton
 import com.ganz.launcher.core.design.theme.GlassCard
 import com.ganz.launcher.core.design.theme.LocalCustomColors
+import com.ganz.launcher.core.design.widget.LauncherWidgetInfo
+import com.ganz.launcher.core.design.widget.WidgetSize
+import com.ganz.launcher.core.design.widget.WidgetType
 import com.ganz.launcher.core.platform.AppInfo
 import com.ganz.launcher.core.platform.PackageManagerHelper
+import com.ganz.launcher.data.LauncherPreferencesRepository
 import com.ganz.launcher.feature.weather.WeatherService
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 
 @Composable
 fun HomeScreenView(
+    wallpaperUri: String = "",
+    topPadding: Dp = 0.dp,
+    bottomPadding: Dp = 0.dp,
     installedApps: List<AppInfo>,
     favoritePackageNames: Set<String>,
     recentPackageNames: List<String>,
+    widgetsList: List<LauncherWidgetInfo> = emptyList(),
+    onSaveWidgets: (List<LauncherWidgetInfo>) -> Unit = {},
     onOpenAppDrawer: () -> Unit,
     onOpenSettings: () -> Unit,
     onLaunchApp: (String) -> Unit,
@@ -94,7 +128,7 @@ fun HomeScreenView(
 
     val hourFormat = SimpleDateFormat("HH", Locale.ROOT)
     val minuteFormat = SimpleDateFormat("mm", Locale.ROOT)
-    val dateFormat = SimpleDateFormat("EEE, dd MMM yyyy", Locale("id", "ID"))
+    val dateFormat = SimpleDateFormat("EEE, dd MMM yyyy", Locale.getDefault())
 
     val hourString = hourFormat.format(currentTime)
     val minuteString = minuteFormat.format(currentTime)
@@ -104,7 +138,7 @@ fun HomeScreenView(
         val mapped = favoritePackageNames.mapNotNull { pkg ->
             installedApps.find { it.packageName == pkg }
         }
-        if (mapped.isNotEmpty()) mapped.take(4) else installedApps.take(4)
+        if (mapped.isNotEmpty()) mapped else installedApps.take(4)
     }
 
     val recentApps = remember(installedApps, recentPackageNames) {
@@ -114,446 +148,1025 @@ fun HomeScreenView(
         if (mapped.isNotEmpty()) mapped else installedApps.take(6)
     }
 
-    FuturisticBackground {
-        Column(
+    // Interactive Widget Customization State
+    var isEditMode by remember { mutableStateOf(false) }
+    var showAddWidgetDialog by remember { mutableStateOf(false) }
+    var currentWidgets by remember(widgetsList) {
+        mutableStateOf(if (widgetsList.isNotEmpty()) widgetsList else LauncherPreferencesRepository.defaultWidgets)
+    }
+
+    val pagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
+
+    // NestedScrollConnection to intercept upward swipes ANYWHERE on Home Screen (including widgets & scrollable column)
+    val homeNestedScrollConnection = remember(onOpenAppDrawer) {
+        object : NestedScrollConnection {
+            private var accumulatedUpDrag = 0f
+
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && available.y < 0f) {
+                    accumulatedUpDrag += available.y
+                    if (accumulatedUpDrag < -25f) {
+                        accumulatedUpDrag = 0f
+                        onOpenAppDrawer()
+                    }
+                } else if (available.y > 0f) {
+                    accumulatedUpDrag = 0f
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                if (source == NestedScrollSource.UserInput && available.y < 0f) {
+                    accumulatedUpDrag += available.y
+                    if (accumulatedUpDrag < -25f) {
+                        accumulatedUpDrag = 0f
+                        onOpenAppDrawer()
+                    }
+                }
+                return Offset.Zero
+            }
+        }
+    }
+
+    FuturisticBackground(wallpaperUri = wallpaperUri) {
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 20.dp)
-                .padding(top = 16.dp, bottom = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .nestedScroll(homeNestedScrollConnection)
         ) {
-            // Header Section
-            Row(
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .fillMaxSize()
+                    .padding(top = topPadding + 8.dp, bottom = bottomPadding + 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Image(
-                        painter = painterResource(id = R.drawable.ic_gbt_logo),
-                        contentDescription = "GBT Logo",
-                        modifier = Modifier.size(36.dp)
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            text = "G A B U T",
-                            color = colors.textPrimary,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 2.sp
-                        )
-                        Text(
-                            text = "Great Apps, Beautifully Unified Today.",
-                            color = colors.textSecondary,
-                            fontSize = 11.sp
-                        )
-                    }
-                }
-
-                GlassButton(
-                    onClick = onOpenSettings,
-                    modifier = Modifier.size(42.dp),
-                    cornerRadius = 21.dp
-                ) {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Settings,
-                            contentDescription = "Settings",
-                            tint = colors.textPrimary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Clock & Weather Row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Clock + Date
-                Column {
-                    val clockAnnotated = buildAnnotatedString {
-                        withStyle(style = SpanStyle(color = colors.textPrimary)) {
-                            append(hourString)
-                        }
-                        withStyle(style = SpanStyle(color = colors.primaryViolet)) {
-                            append(":$minuteString")
-                        }
-                    }
-                    Text(
-                        text = clockAnnotated,
-                        fontSize = 52.sp,
-                        fontWeight = FontWeight.Normal,
-                        letterSpacing = (-1).sp
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = dateString,
-                        color = colors.textPrimary.copy(alpha = 0.9f),
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-
-                // Weather Widget Card
-                val weather = weatherService.state
-                GlassCard(
-                    modifier = Modifier
-                        .width(140.dp)
-                        .height(100.dp),
-                    cornerRadius = 20.dp
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.WbSunny,
-                                contentDescription = "Weather",
-                                tint = Color(0xFFFFC107),
-                                modifier = Modifier.size(28.dp)
-                            )
-                            Text(
-                                text = weather.temperature,
-                                color = colors.textPrimary,
-                                fontSize = 20.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        Column {
-                            Text(
-                                text = weather.condition,
-                                color = colors.textSecondary,
-                                fontSize = 12.sp
-                            )
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Default.Navigation,
-                                    contentDescription = "Location",
-                                    tint = colors.accentCyan,
-                                    modifier = Modifier.size(10.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = weather.location,
-                                    color = colors.textPrimary,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            // Search Bar
-            GlassButton(
-                onClick = onOpenAppDrawer,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp),
-                cornerRadius = 26.dp
-            ) {
+                // Persistent Header Bar
                 Row(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 16.dp),
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Google colored logo placeholder
-                    Text(
-                        text = "G",
-                        color = colors.electricBlue,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Text(
-                        text = "Cari aplikasi, web...",
-                        color = colors.textSecondary,
-                        fontSize = 14.sp,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Icon(
-                        imageVector = Icons.Default.Mic,
-                        contentDescription = "Voice Search",
-                        tint = colors.textSecondary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Icon(
-                        imageVector = Icons.Default.Search,
-                        contentDescription = "Lens Search",
-                        tint = colors.accentCyan,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_gbt_logo),
+                            contentDescription = "GBT Logo",
+                            modifier = Modifier.size(36.dp)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "G A B U T",
+                                color = colors.textPrimary,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 2.sp
+                            )
+                            Text(
+                                text = "Great Apps, Beautifully Unified Today.",
+                                color = colors.textSecondary,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        // Edit Mode Toggle Button
+                        GlassButton(
+                            onClick = { isEditMode = !isEditMode },
+                            modifier = Modifier.size(42.dp),
+                            cornerRadius = 21.dp
+                        ) {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (isEditMode) Icons.Default.Check else Icons.Default.Edit,
+                                    contentDescription = "Edit Widget",
+                                    tint = if (isEditMode) Color(0xFF4CAF50) else colors.accentCyan,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+
+                        // Settings Button
+                        GlassButton(
+                            onClick = onOpenSettings,
+                            modifier = Modifier.size(42.dp),
+                            cornerRadius = 21.dp
+                        ) {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Settings,
+                                    contentDescription = "Settings",
+                                    tint = colors.textPrimary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
                 }
-            }
 
-            Spacer(modifier = Modifier.height(18.dp))
+                // Edit Mode Top Banner
+                if (isEditMode) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "✏️ Mode Edit Widget",
+                            color = colors.accentCyan,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = { showAddWidgetDialog = true },
+                                colors = ButtonDefaults.buttonColors(containerColor = colors.primaryViolet),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.height(34.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Tambah Widget", fontSize = 11.sp, color = Color.White)
+                            }
 
-            // Middle Section: Favorite Apps + Shortcuts
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(160.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                // Favorite Apps Card (Weight 1.5)
-                GlassCard(
+                            Button(
+                                onClick = {
+                                    isEditMode = false
+                                    onSaveWidgets(currentWidgets)
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4CAF50)),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.height(34.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
+                            ) {
+                                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Selesai", fontSize = 11.sp, color = Color.White)
+                            }
+                        }
+                    }
+                }
+
+                // 3 Horizontal Pages (Pages render widgets assigned to each pageIndex!)
+                HorizontalPager(
+                    state = pagerState,
                     modifier = Modifier
-                        .weight(1.5f)
-                        .fillMaxSize(),
-                    cornerRadius = 22.dp
-                ) {
+                        .fillMaxWidth()
+                        .weight(1f)
+                ) { pageIndex ->
+                    val pageWidgets = remember(currentWidgets, pageIndex) {
+                        currentWidgets.filter { it.pageIndex == pageIndex }
+                    }
+
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(14.dp)
+                            .padding(horizontal = 20.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onOpenAppDrawer() },
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Default.GridView,
-                                    contentDescription = "Favorites",
-                                    tint = colors.primaryViolet,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "Aplikasi Favorit",
-                                    color = colors.textPrimary,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        if (pageWidgets.isEmpty()) {
+                            GlassCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(140.dp),
+                                cornerRadius = 22.dp
+                            ) {
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "Halaman ini belum memiliki widget\nKlik '+ Tambah Widget' untuk menambahkan",
+                                        color = colors.textSecondary,
+                                        fontSize = 13.sp,
+                                        overflow = TextOverflow.Clip
+                                    )
+                                }
                             }
-                            Icon(
-                                imageVector = Icons.Default.ChevronRight,
-                                contentDescription = "More",
-                                tint = colors.textSecondary,
-                                modifier = Modifier.size(18.dp)
-                            )
+                        } else {
+                            // Render Page Widgets Dynamically based on WidgetType & Size!
+                            var idx = 0
+                            while (idx < pageWidgets.size) {
+                                val current = pageWidgets[idx]
+                                val next = pageWidgets.getOrNull(idx + 1)
+
+                                // If two adjacent widgets are SMALL/MEDIUM, place them side-by-side in a Row!
+                                if (current.size != WidgetSize.FULL && next != null && next.size != WidgetSize.FULL) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Box(modifier = Modifier.weight(1f)) {
+                                            EditableWidgetWrapper(
+                                                widget = current,
+                                                isEditMode = isEditMode,
+                                                onDelete = {
+                                                    currentWidgets = currentWidgets.filter { it.id != current.id }
+                                                },
+                                                onResize = {
+                                                    val newSize = when (current.size) {
+                                                        WidgetSize.SMALL -> WidgetSize.MEDIUM
+                                                        WidgetSize.MEDIUM -> WidgetSize.FULL
+                                                        WidgetSize.FULL -> WidgetSize.SMALL
+                                                    }
+                                                    currentWidgets = currentWidgets.map {
+                                                        if (it.id == current.id) it.copy(size = newSize) else it
+                                                    }
+                                                }
+                                            ) {
+                                                RenderSingleWidget(
+                                                    widget = current,
+                                                    hourString = hourString,
+                                                    minuteString = minuteString,
+                                                    dateString = dateString,
+                                                    weatherService = weatherService,
+                                                    favoriteApps = favoriteApps,
+                                                    recentApps = recentApps,
+                                                    onOpenAppDrawer = onOpenAppDrawer,
+                                                    onOpenSettings = onOpenSettings,
+                                                    onLaunchApp = onLaunchApp,
+                                                    onCleanMemory = onCleanMemory,
+                                                    onLockScreenShortcut = onLockScreenShortcut
+                                                )
+                                            }
+                                        }
+
+                                        Box(modifier = Modifier.weight(1f)) {
+                                            EditableWidgetWrapper(
+                                                widget = next,
+                                                isEditMode = isEditMode,
+                                                onDelete = {
+                                                    currentWidgets = currentWidgets.filter { it.id != next.id }
+                                                },
+                                                onResize = {
+                                                    val newSize = when (next.size) {
+                                                        WidgetSize.SMALL -> WidgetSize.MEDIUM
+                                                        WidgetSize.MEDIUM -> WidgetSize.FULL
+                                                        WidgetSize.FULL -> WidgetSize.SMALL
+                                                    }
+                                                    currentWidgets = currentWidgets.map {
+                                                        if (it.id == next.id) it.copy(size = newSize) else it
+                                                    }
+                                                }
+                                            ) {
+                                                RenderSingleWidget(
+                                                    widget = next,
+                                                    hourString = hourString,
+                                                    minuteString = minuteString,
+                                                    dateString = dateString,
+                                                    weatherService = weatherService,
+                                                    favoriteApps = favoriteApps,
+                                                    recentApps = recentApps,
+                                                    onOpenAppDrawer = onOpenAppDrawer,
+                                                    onOpenSettings = onOpenSettings,
+                                                    onLaunchApp = onLaunchApp,
+                                                    onCleanMemory = onCleanMemory,
+                                                    onLockScreenShortcut = onLockScreenShortcut
+                                                )
+                                            }
+                                        }
+                                    }
+                                    idx += 2
+                                } else {
+                                    // Full width or single widget
+                                    EditableWidgetWrapper(
+                                        widget = current,
+                                        isEditMode = isEditMode,
+                                        onDelete = {
+                                            currentWidgets = currentWidgets.filter { it.id != current.id }
+                                        },
+                                        onResize = {
+                                            val newSize = when (current.size) {
+                                                WidgetSize.SMALL -> WidgetSize.MEDIUM
+                                                WidgetSize.MEDIUM -> WidgetSize.FULL
+                                                WidgetSize.FULL -> WidgetSize.SMALL
+                                            }
+                                            currentWidgets = currentWidgets.map {
+                                                if (it.id == current.id) it.copy(size = newSize) else it
+                                            }
+                                        }
+                                    ) {
+                                        RenderSingleWidget(
+                                            widget = current,
+                                            hourString = hourString,
+                                            minuteString = minuteString,
+                                            dateString = dateString,
+                                            weatherService = weatherService,
+                                            favoriteApps = favoriteApps,
+                                            recentApps = recentApps,
+                                            onOpenAppDrawer = onOpenAppDrawer,
+                                            onOpenSettings = onOpenSettings,
+                                            onLaunchApp = onLaunchApp,
+                                            onCleanMemory = onCleanMemory,
+                                            onLockScreenShortcut = onLockScreenShortcut
+                                        )
+                                    }
+                                    idx += 1
+                                }
+                            }
                         }
 
                         Spacer(modifier = Modifier.height(12.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceAround
-                        ) {
-                            favoriteApps.forEach { app ->
-                                AppGridItemCompact(
-                                    app = app,
-                                    onClick = { onLaunchApp(app.packageName) }
-                                )
-                            }
-                        }
                     }
                 }
 
-                // Shortcuts Card (Weight 1.0)
-                GlassCard(
-                    modifier = Modifier
-                        .weight(1.0f)
-                        .fillMaxSize(),
-                    cornerRadius = 22.dp
+                // Page Indicator Dots (3 dots)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(vertical = 6.dp)
                 ) {
-                    Column(
+                    repeat(3) { index ->
+                        val isActive = pagerState.currentPage == index
+                        Box(
+                            modifier = Modifier
+                                .size(if (isActive) 8.dp else 6.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isActive) colors.primaryViolet
+                                    else colors.textSecondary.copy(alpha = 0.4f)
+                                )
+                        )
+                    }
+                }
+
+                // Bottom Glass Dock
+                Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+                    GlassCard(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.SpaceBetween
+                            .fillMaxWidth()
+                            .height(68.dp),
+                        cornerRadius = 34.dp
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.Star,
-                                contentDescription = "Shortcut",
-                                tint = colors.electricBlue,
-                                modifier = Modifier.size(16.dp)
+                        Row(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            DockIconButton(
+                                vectorIcon = Icons.Default.Navigation,
+                                tint = Color(0xFF4CAF50),
+                                onClick = { launchDefaultDialer(context) }
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Shortcut",
-                                color = colors.textPrimary,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold
+
+                            DockIconButton(
+                                vectorIcon = Icons.Default.Mic,
+                                tint = Color(0xFF2196F3),
+                                onClick = { launchDefaultMessaging(context) }
+                            )
+
+                            DockIconButton(
+                                vectorIcon = Icons.Default.GridView,
+                                tint = colors.primaryViolet,
+                                isPrimary = true,
+                                onClick = onOpenAppDrawer
+                            )
+
+                            DockIconButton(
+                                vectorIcon = Icons.Default.PhotoCamera,
+                                tint = Color(0xFFFF9800),
+                                onClick = { launchDefaultCamera(context) }
+                            )
+
+                            DockIconButton(
+                                vectorIcon = Icons.Default.Settings,
+                                tint = colors.textSecondary,
+                                onClick = onOpenSettings
                             )
                         }
-
-                        // Shortcut Row 1: Memory Clean
-                        ShortcutRowItem(
-                            icon = Icons.Default.RocketLaunch,
-                            label = "Bersihkan Memori",
-                            tint = colors.accentCyan,
-                            onClick = onCleanMemory
-                        )
-
-                        // Shortcut Row 2: Lock Screen
-                        ShortcutRowItem(
-                            icon = Icons.Default.Lock,
-                            label = "Kunci Layar",
-                            tint = colors.primaryViolet,
-                            onClick = onLockScreenShortcut
-                        )
-
-                        // Shortcut Row 3: Settings
-                        ShortcutRowItem(
-                            icon = Icons.Default.Settings,
-                            label = "Pengaturan",
-                            tint = colors.electricBlue,
-                            onClick = onOpenSettings
-                        )
                     }
                 }
             }
+        }
 
-            Spacer(modifier = Modifier.height(18.dp))
+        // Add Widget Picker Dialog
+        if (showAddWidgetDialog) {
+            AddWidgetDialog(
+                currentPageIndex = pagerState.currentPage,
+                onDismiss = { showAddWidgetDialog = false },
+                onAddWidget = { newType, newSize, targetPage ->
+                    showAddWidgetDialog = false
+                    val newWidget = LauncherWidgetInfo(
+                        id = UUID.randomUUID().toString(),
+                        type = newType,
+                        size = newSize,
+                        pageIndex = targetPage
+                    )
+                    currentWidgets = currentWidgets + newWidget
+                    onSaveWidgets(currentWidgets)
+                }
+            )
+        }
+    }
+}
 
-            // Recent Applications Section
-            Column(
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun EditableWidgetWrapper(
+    widget: LauncherWidgetInfo,
+    isEditMode: Boolean,
+    onDelete: () -> Unit,
+    onResize: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    val colors = LocalCustomColors.current
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .combinedClickable(
+                onClick = {},
+                onLongClick = {}
+            )
+    ) {
+        content()
+
+        // Edit Overlay Controls (Delete & Resize Buttons)
+        if (isEditMode) {
+            Row(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(bottom = 10.dp)
+                // Resize Button
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(colors.electricBlue)
+                        .clickable(onClick = onResize),
+                    contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Default.History,
-                        contentDescription = "Recent",
-                        tint = colors.textSecondary,
+                        imageVector = Icons.Default.AspectRatio,
+                        contentDescription = "Resize",
+                        tint = Color.White,
                         modifier = Modifier.size(16.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Aplikasi Terbaru",
-                        color = colors.textPrimary,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold
-                    )
                 }
 
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                // Delete Button
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFFF5252))
+                        .clickable(onClick = onDelete),
+                    contentAlignment = Alignment.Center
                 ) {
-                    items(recentApps) { app ->
-                        AppGridItemCompact(
-                            app = app,
-                            onClick = { onLaunchApp(app.packageName) }
-                        )
-                    }
-                }
-            }
-
-            // Page Indicator (3 dots)
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(vertical = 10.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(colors.textSecondary.copy(alpha = 0.4f))
-                )
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(colors.primaryViolet)
-                )
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(colors.textSecondary.copy(alpha = 0.4f))
-                )
-            }
-
-            // Bottom Glass Dock
-            GlassCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(68.dp),
-                cornerRadius = 34.dp
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // 1. Phone
-                    DockIconButton(
-                        iconRes = null,
-                        vectorIcon = Icons.Default.Navigation,
-                        tint = Color(0xFF4CAF50),
-                        onClick = { launchDefaultDialer(context) }
-                    )
-
-                    // 2. Messages
-                    DockIconButton(
-                        iconRes = null,
-                        vectorIcon = Icons.Default.Mic,
-                        tint = Color(0xFF2196F3),
-                        onClick = { launchDefaultMessaging(context) }
-                    )
-
-                    // 3. App Drawer (Main Button)
-                    DockIconButton(
-                        iconRes = null,
-                        vectorIcon = Icons.Default.GridView,
-                        tint = colors.primaryViolet,
-                        isPrimary = true,
-                        onClick = onOpenAppDrawer
-                    )
-
-                    // 4. Camera
-                    DockIconButton(
-                        iconRes = null,
-                        vectorIcon = Icons.Default.PhotoCamera,
-                        tint = Color(0xFFFF9800),
-                        onClick = { launchDefaultCamera(context) }
-                    )
-
-                    // 5. Settings
-                    DockIconButton(
-                        iconRes = null,
-                        vectorIcon = Icons.Default.Settings,
-                        tint = colors.textSecondary,
-                        onClick = onOpenSettings
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Delete",
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp)
                     )
                 }
             }
         }
     }
+}
+
+@Composable
+fun RenderSingleWidget(
+    widget: LauncherWidgetInfo,
+    hourString: String,
+    minuteString: String,
+    dateString: String,
+    weatherService: WeatherService,
+    favoriteApps: List<AppInfo>,
+    recentApps: List<AppInfo>,
+    onOpenAppDrawer: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onLaunchApp: (String) -> Unit,
+    onCleanMemory: () -> Unit,
+    onLockScreenShortcut: () -> Unit
+) {
+    when (widget.type) {
+        WidgetType.CLOCK_DATE -> {
+            WidgetClockDate(hourString = hourString, minuteString = minuteString, dateString = dateString)
+        }
+        WidgetType.WEATHER -> {
+            WidgetWeather(weatherService = weatherService)
+        }
+        WidgetType.SEARCH_BAR -> {
+            WidgetSearchBar(onOpenAppDrawer = onOpenAppDrawer)
+        }
+        WidgetType.FAVORITES -> {
+            WidgetFavorites(favoriteApps = favoriteApps, onLaunchApp = onLaunchApp, onOpenAppDrawer = onOpenAppDrawer)
+        }
+        WidgetType.SHORTCUTS -> {
+            WidgetShortcuts(onCleanMemory = onCleanMemory, onLockScreenShortcut = onLockScreenShortcut, onOpenSettings = onOpenSettings)
+        }
+        WidgetType.RECENTS -> {
+            WidgetRecents(recentApps = recentApps, onLaunchApp = onLaunchApp)
+        }
+        WidgetType.PERFORMANCE -> {
+            WidgetPerformance(dateString = dateString, hourString = hourString, minuteString = minuteString, weatherService = weatherService, onCleanMemory = onCleanMemory, onOpenSettings = onOpenSettings)
+        }
+    }
+}
+
+@Composable
+fun WidgetClockDate(hourString: String, minuteString: String, dateString: String) {
+    val colors = LocalCustomColors.current
+    Column {
+        val clockAnnotated = buildAnnotatedString {
+            withStyle(style = SpanStyle(color = colors.textPrimary)) {
+                append(hourString)
+            }
+            withStyle(style = SpanStyle(color = colors.primaryViolet)) {
+                append(":$minuteString")
+            }
+        }
+        Text(
+            text = clockAnnotated,
+            fontSize = 48.sp,
+            fontWeight = FontWeight.Normal,
+            letterSpacing = (-1).sp
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = dateString,
+            color = colors.textPrimary.copy(alpha = 0.9f),
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium
+        )
+    }
+}
+
+@Composable
+fun WidgetWeather(weatherService: WeatherService) {
+    val colors = LocalCustomColors.current
+    val weather = weatherService.state
+    GlassCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(100.dp),
+        cornerRadius = 20.dp
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Default.WbSunny,
+                    contentDescription = "Weather",
+                    tint = Color(0xFFFFC107),
+                    modifier = Modifier.size(28.dp)
+                )
+                Text(
+                    text = weather.temperature,
+                    color = colors.textPrimary,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Column {
+                Text(
+                    text = weather.condition,
+                    color = colors.textSecondary,
+                    fontSize = 12.sp
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.Navigation,
+                        contentDescription = "Location",
+                        tint = colors.accentCyan,
+                        modifier = Modifier.size(10.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = weather.location,
+                        color = colors.textPrimary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun WidgetSearchBar(onOpenAppDrawer: () -> Unit) {
+    val colors = LocalCustomColors.current
+    GlassButton(
+        onClick = onOpenAppDrawer,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(52.dp),
+        cornerRadius = 26.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "G",
+                color = colors.electricBlue,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = "Cari aplikasi, web...",
+                color = colors.textSecondary,
+                fontSize = 14.sp,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(
+                imageVector = Icons.Default.Mic,
+                contentDescription = "Voice Search",
+                tint = colors.textSecondary,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Icon(
+                imageVector = Icons.Default.Search,
+                contentDescription = "Lens Search",
+                tint = colors.accentCyan,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+@Composable
+fun WidgetFavorites(
+    favoriteApps: List<AppInfo>,
+    onLaunchApp: (String) -> Unit,
+    onOpenAppDrawer: () -> Unit
+) {
+    val colors = LocalCustomColors.current
+    GlassCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(160.dp),
+        cornerRadius = 22.dp
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(12.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenAppDrawer() },
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.GridView,
+                        contentDescription = "Favorites",
+                        tint = colors.primaryViolet,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Aplikasi Favorit",
+                        color = colors.textPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Default.ChevronRight,
+                    contentDescription = "More",
+                    tint = colors.textSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceAround
+            ) {
+                favoriteApps.take(4).forEach { app ->
+                    AppGridItemCompact(
+                        app = app,
+                        onClick = { onLaunchApp(app.packageName) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun WidgetShortcuts(
+    onCleanMemory: () -> Unit,
+    onLockScreenShortcut: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    val colors = LocalCustomColors.current
+    GlassCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(160.dp),
+        cornerRadius = 22.dp
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(10.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Default.Star,
+                    contentDescription = "Shortcut",
+                    tint = colors.electricBlue,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Shortcut",
+                    color = colors.textPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            ShortcutRowItem(
+                icon = Icons.Default.RocketLaunch,
+                label = "Bersihkan Memori",
+                tint = colors.accentCyan,
+                onClick = onCleanMemory
+            )
+
+            ShortcutRowItem(
+                icon = Icons.Default.Lock,
+                label = "Kunci Layar",
+                tint = colors.primaryViolet,
+                onClick = onLockScreenShortcut
+            )
+
+            ShortcutRowItem(
+                icon = Icons.Default.Settings,
+                label = "Pengaturan",
+                tint = colors.electricBlue,
+                onClick = onOpenSettings
+            )
+        }
+    }
+}
+
+@Composable
+fun WidgetRecents(
+    recentApps: List<AppInfo>,
+    onLaunchApp: (String) -> Unit
+) {
+    val colors = LocalCustomColors.current
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(bottom = 8.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.History,
+                contentDescription = "Recent",
+                tint = colors.textSecondary,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = "Aplikasi Terbaru",
+                color = colors.textPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            items(recentApps) { app ->
+                AppGridItemCompact(
+                    app = app,
+                    onClick = { onLaunchApp(app.packageName) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun WidgetPerformance(
+    dateString: String,
+    hourString: String,
+    minuteString: String,
+    weatherService: WeatherService,
+    onCleanMemory: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    val colors = LocalCustomColors.current
+    val weather = weatherService.state
+
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            cornerRadius = 24.dp
+        ) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                Text(
+                    text = "Ringkasan Hari Ini",
+                    color = colors.primaryViolet,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "$hourString:$minuteString — $dateString",
+                    color = colors.textPrimary,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.WbSunny,
+                        contentDescription = "Weather",
+                        tint = Color(0xFFFFC107),
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "${weather.location}: ${weather.temperature}, ${weather.condition}",
+                        color = colors.textSecondary,
+                        fontSize = 13.sp
+                    )
+                }
+            }
+        }
+
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            cornerRadius = 24.dp
+        ) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                Text(
+                    text = "Performa Launcher",
+                    color = colors.electricBlue,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                ShortcutRowItem(
+                    icon = Icons.Default.RocketLaunch,
+                    label = "Pembersih Memori Cepat",
+                    tint = colors.accentCyan,
+                    onClick = onCleanMemory
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                ShortcutRowItem(
+                    icon = Icons.Default.Settings,
+                    label = "Pengaturan Tampilan",
+                    tint = colors.primaryViolet,
+                    onClick = onOpenSettings
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun AddWidgetDialog(
+    currentPageIndex: Int,
+    onDismiss: () -> Unit,
+    onAddWidget: (WidgetType, WidgetSize, Int) -> Unit
+) {
+    val colors = LocalCustomColors.current
+    var selectedType by remember { mutableStateOf(WidgetType.CLOCK_DATE) }
+    var selectedSize by remember { mutableStateOf(WidgetSize.MEDIUM) }
+    var targetPage by remember { mutableStateOf(currentPageIndex) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colors.secondaryBackground,
+        titleContentColor = colors.textPrimary,
+        textContentColor = colors.textSecondary,
+        title = {
+            Text(text = "Tambah Widget Ke Home", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Text(text = "Pilih Jenis Widget:", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.accentCyan)
+                WidgetType.values().forEach { type ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(
+                                if (selectedType == type) colors.primaryViolet.copy(alpha = 0.3f)
+                                else colors.glassPanel.copy(alpha = 0.4f)
+                            )
+                            .clickable { selectedType = type }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = type.title,
+                            color = if (selectedType == type) colors.primaryViolet else colors.textPrimary,
+                            fontWeight = if (selectedType == type) FontWeight.Bold else FontWeight.Normal,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(text = "Ukuran Widget:", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.accentCyan)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    WidgetSize.values().forEach { size ->
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(32.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(
+                                    if (selectedSize == size) colors.electricBlue
+                                    else colors.glassPanel
+                                )
+                                .clickable { selectedSize = size },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(text = size.label, fontSize = 11.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(text = "Halaman Target:", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.accentCyan)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0 to "Kiri (0)", 1 to "Utama (1)", 2 to "Kanan (2)").forEach { (pIndex, pLabel) ->
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(32.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(
+                                    if (targetPage == pIndex) colors.primaryViolet
+                                    else colors.glassPanel
+                                )
+                                .clickable { targetPage = pIndex },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(text = pLabel, fontSize = 11.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onAddWidget(selectedType, selectedSize, targetPage) },
+                colors = ButtonDefaults.buttonColors(containerColor = colors.primaryViolet)
+            ) {
+                Text(text = "Tambah", color = Color.White)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(text = "Batal", color = colors.textSecondary)
+            }
+        }
+    )
 }
 
 @Composable
@@ -576,12 +1189,9 @@ fun AppGridItemCompact(
                 .padding(6.dp),
             contentAlignment = Alignment.Center
         ) {
-            if (app.icon != null) {
-                val bitmap = remember(app.icon) {
-                    app.icon.toBitmap().asImageBitmap()
-                }
+            if (app.iconBitmap != null) {
                 Image(
-                    bitmap = bitmap,
+                    bitmap = app.iconBitmap,
                     contentDescription = app.label,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -625,9 +1235,9 @@ fun ShortcutRowItem(
             imageVector = icon,
             contentDescription = label,
             tint = tint,
-            modifier = Modifier.size(16.dp)
+            modifier = Modifier.size(15.dp)
         )
-        Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.width(6.dp))
         Text(
             text = label,
             color = colors.textPrimary,
@@ -640,7 +1250,6 @@ fun ShortcutRowItem(
 
 @Composable
 fun DockIconButton(
-    iconRes: Int?,
     vectorIcon: androidx.compose.ui.graphics.vector.ImageVector,
     tint: Color,
     isPrimary: Boolean = false,
@@ -652,8 +1261,8 @@ fun DockIconButton(
             .size(if (isPrimary) 52.dp else 44.dp)
             .clip(CircleShape)
             .background(
-                if (isPrimary) colors.primaryViolet.copy(alpha = 0.3f)
-                else colors.glassPanel.copy(alpha = 0.5f)
+                if (isPrimary) colors.primaryViolet.copy(alpha = 0.35f)
+                else colors.glassPanel.copy(alpha = 0.55f)
             )
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center

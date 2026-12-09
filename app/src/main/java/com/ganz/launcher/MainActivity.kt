@@ -8,14 +8,15 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material3.Surface
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -27,6 +28,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import com.ganz.launcher.core.design.theme.CustomLauncherColors
 import com.ganz.launcher.core.design.theme.DarkGlassPanel
 import com.ganz.launcher.core.design.theme.DarkMainBackground
@@ -41,8 +43,7 @@ import com.ganz.launcher.core.platform.LauncherAdminReceiver
 import com.ganz.launcher.core.platform.PackageManagerHelper
 import com.ganz.launcher.data.LauncherPreferencesRepository
 import com.ganz.launcher.data.LauncherThemeSettings
-import com.ganz.launcher.feature.appdrawer.AppDrawerView
-import com.ganz.launcher.feature.home.HomeScreenView
+import com.ganz.launcher.feature.home.HomeAppDrawerContainer
 import com.ganz.launcher.feature.lockscreen.LockScreenView
 import com.ganz.launcher.feature.settings.SettingsView
 import com.ganz.launcher.feature.weather.WeatherService
@@ -70,6 +71,14 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val scope = rememberCoroutineScope()
+            val density = LocalDensity.current
+
+            val statusBarTopDp = with(density) {
+                WindowInsets.statusBars.getTop(density).toDp()
+            }
+            val navBarBottomDp = with(density) {
+                WindowInsets.navigationBars.getBottom(density).toDp()
+            }
 
             var currentScreen by remember { mutableIntStateOf(SCREEN_HOME) }
             var installedApps by remember { mutableStateOf<List<AppInfo>>(emptyList()) }
@@ -77,6 +86,7 @@ class MainActivity : ComponentActivity() {
             val themeSettings by repository.themeSettingsFlow.collectAsState(initial = LauncherThemeSettings())
             val favorites by repository.favoritesFlow.collectAsState(initial = emptySet())
             val recents by repository.recentsFlow.collectAsState(initial = emptyList())
+            val widgetsList by repository.widgetsFlow.collectAsState(initial = LauncherPreferencesRepository.defaultWidgets)
 
             val customColors = remember(themeSettings) {
                 CustomLauncherColors(
@@ -135,42 +145,31 @@ class MainActivity : ComponentActivity() {
             GabutLauncherTheme(customColors = customColors) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
-                    color = customColors.mainBackground
+                    color = Color.Transparent
                 ) {
                     when (currentScreen) {
                         SCREEN_LOCK -> {
                             LockScreenView(
+                                wallpaperUri = themeSettings.wallpaperUri,
+                                topPadding = statusBarTopDp,
                                 onUnlock = { currentScreen = SCREEN_HOME }
                             )
                         }
 
-                        SCREEN_HOME -> {
-                            HomeScreenView(
+                        SCREEN_HOME, SCREEN_APPDRAWER -> {
+                            HomeAppDrawerContainer(
+                                wallpaperUri = themeSettings.wallpaperUri,
+                                topPadding = statusBarTopDp,
+                                bottomPadding = navBarBottomDp,
                                 installedApps = installedApps,
                                 favoritePackageNames = favorites,
                                 recentPackageNames = recents,
-                                onOpenAppDrawer = { currentScreen = SCREEN_APPDRAWER },
+                                widgetsList = widgetsList,
+                                onSaveWidgets = { list ->
+                                    scope.launch { repository.saveWidgets(list) }
+                                },
+                                isAppDrawerRequested = currentScreen == SCREEN_APPDRAWER,
                                 onOpenSettings = { currentScreen = SCREEN_SETTINGS },
-                                onLaunchApp = { pkg ->
-                                    PackageManagerHelper.launchApp(this@MainActivity, pkg)
-                                    scope.launch { repository.addRecentApp(pkg) }
-                                },
-                                onCleanMemory = {
-                                    PackageManagerHelper.cleanLauncherMemory(this@MainActivity)
-                                },
-                                onLockScreenShortcut = {
-                                    lockScreenOrSimulate {
-                                        currentScreen = SCREEN_LOCK
-                                    }
-                                },
-                                weatherService = weatherService
-                            )
-                        }
-
-                        SCREEN_APPDRAWER -> {
-                            AppDrawerView(
-                                installedApps = installedApps,
-                                favoritePackageNames = favorites,
                                 onLaunchApp = { pkg ->
                                     PackageManagerHelper.launchApp(this@MainActivity, pkg)
                                     scope.launch { repository.addRecentApp(pkg) }
@@ -184,12 +183,26 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                 },
-                                onBackToHome = { currentScreen = SCREEN_HOME }
+                                onCleanMemory = {
+                                    PackageManagerHelper.cleanLauncherMemory(this@MainActivity)
+                                },
+                                onLockScreenShortcut = {
+                                    lockScreenOrSimulate {
+                                        currentScreen = SCREEN_LOCK
+                                    }
+                                },
+                                weatherService = weatherService,
+                                onAppDrawerStateChanged = { isOpen ->
+                                    currentScreen = if (isOpen) SCREEN_APPDRAWER else SCREEN_HOME
+                                }
                             )
                         }
 
                         SCREEN_SETTINGS -> {
                             SettingsView(
+                                wallpaperUri = themeSettings.wallpaperUri,
+                                topPadding = statusBarTopDp,
+                                bottomPadding = navBarBottomDp,
                                 themeSettings = themeSettings,
                                 onUpdateAutoTheme = { enabled ->
                                     scope.launch { repository.setAutoTheme(enabled) }
@@ -199,8 +212,14 @@ class MainActivity : ComponentActivity() {
                                         repository.updateColors(mainBg, secBg, glass, violet, blue, cyan)
                                     }
                                 },
+                                onExtractColorsFromWallpaper = { uri ->
+                                    scope.launch { repository.extractAndApplyColorsFromWallpaper(uri) }
+                                },
                                 onSetWallpaperUri = { uri ->
                                     scope.launch { repository.setWallpaperUri(uri) }
+                                },
+                                onRemoveWallpaper = {
+                                    scope.launch { repository.removeWallpaper() }
                                 },
                                 onResetDefaultTheme = {
                                     scope.launch { repository.resetThemeToDefault() }
@@ -225,7 +244,6 @@ class MainActivity : ComponentActivity() {
                 onSimulate()
             }
         } else {
-            // Offer to enable Device Admin or simulate lock screen
             try {
                 val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
                     putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, comp)

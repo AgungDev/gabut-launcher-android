@@ -4,11 +4,12 @@ import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.drawable.toBitmap
 import java.util.Locale
 
 object PackageManagerHelper {
@@ -43,6 +44,12 @@ object PackageManagerHelper {
                 pm.defaultActivityIcon
             }
 
+            val iconBitmap = try {
+                icon.toBitmap(width = 120, height = 120).asImageBitmap()
+            } catch (e: Exception) {
+                null
+            }
+
             val appInfo = ri.activityInfo.applicationInfo
             val isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
 
@@ -62,6 +69,7 @@ object PackageManagerHelper {
                     packageName = packageName,
                     label = label,
                     icon = icon,
+                    iconBitmap = iconBitmap,
                     isSystemApp = isSystem,
                     isMediaApp = isMedia,
                     firstInstallTime = firstInstall

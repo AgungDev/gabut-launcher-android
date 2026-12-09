@@ -1,6 +1,8 @@
 package com.ganz.launcher.data
 
 import android.content.Context
+import android.graphics.BitmapFactory
+import android.net.Uri
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -8,8 +10,14 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import androidx.palette.graphics.Palette
+import com.ganz.launcher.core.design.widget.LauncherWidgetInfo
+import com.ganz.launcher.core.design.widget.WidgetSize
+import com.ganz.launcher.core.design.widget.WidgetType
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "gabut_launcher_prefs")
 
@@ -38,6 +46,18 @@ class LauncherPreferencesRepository(private val context: Context) {
         val KEY_RECENTS = stringPreferencesKey("recents_list_csv")
         val KEY_DOCK = stringPreferencesKey("dock_list_csv")
         val KEY_WALLPAPER = stringPreferencesKey("wallpaper_uri")
+        val KEY_WIDGETS = stringPreferencesKey("widgets_config")
+
+        val defaultWidgets = listOf(
+            LauncherWidgetInfo("w1", WidgetType.CLOCK_DATE, WidgetSize.MEDIUM, 1),
+            LauncherWidgetInfo("w2", WidgetType.WEATHER, WidgetSize.SMALL, 1),
+            LauncherWidgetInfo("w3", WidgetType.SEARCH_BAR, WidgetSize.FULL, 1),
+            LauncherWidgetInfo("w4", WidgetType.FAVORITES, WidgetSize.MEDIUM, 1),
+            LauncherWidgetInfo("w5", WidgetType.SHORTCUTS, WidgetSize.SMALL, 1),
+            LauncherWidgetInfo("w6", WidgetType.RECENTS, WidgetSize.FULL, 1),
+            LauncherWidgetInfo("w7", WidgetType.PERFORMANCE, WidgetSize.FULL, 0),
+            LauncherWidgetInfo("w8", WidgetType.FAVORITES, WidgetSize.FULL, 2)
+        )
     }
 
     val themeSettingsFlow: Flow<LauncherThemeSettings> = context.dataStore.data.map { prefs ->
@@ -82,9 +102,51 @@ class LauncherPreferencesRepository(private val context: Context) {
         }
     }
 
+    val widgetsFlow: Flow<List<LauncherWidgetInfo>> = context.dataStore.data.map { prefs ->
+        val raw = prefs[KEY_WIDGETS] ?: ""
+        if (raw.isBlank()) {
+            defaultWidgets
+        } else {
+            try {
+                raw.split(";").mapNotNull { itemStr ->
+                    val parts = itemStr.split("|")
+                    if (parts.size >= 4) {
+                        LauncherWidgetInfo(
+                            id = parts[0],
+                            type = WidgetType.valueOf(parts[1]),
+                            size = WidgetSize.valueOf(parts[2]),
+                            pageIndex = parts[3].toIntOrNull() ?: 1
+                        )
+                    } else null
+                }
+            } catch (e: Exception) {
+                defaultWidgets
+            }
+        }
+    }
+
+    suspend fun saveWidgets(widgets: List<LauncherWidgetInfo>) {
+        val serialized = widgets.joinToString(";") { "${it.id}|${it.type.name}|${it.size.name}|${it.pageIndex}" }
+        context.dataStore.edit { prefs ->
+            prefs[KEY_WIDGETS] = serialized
+        }
+    }
+
     suspend fun setAutoTheme(enabled: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[KEY_AUTO_THEME] = enabled
+        }
+    }
+
+    suspend fun setWallpaperUri(uriString: String) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_WALLPAPER] = uriString
+        }
+    }
+
+    suspend fun removeWallpaper() {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_WALLPAPER] = ""
         }
     }
 
@@ -104,6 +166,42 @@ class LauncherPreferencesRepository(private val context: Context) {
             prefs[KEY_BLUE] = blue
             prefs[KEY_CYAN] = cyan
             prefs[KEY_AUTO_THEME] = false
+        }
+    }
+
+    suspend fun extractAndApplyColorsFromWallpaper(uriString: String) {
+        if (uriString.isBlank()) return
+        withContext(Dispatchers.IO) {
+            try {
+                val uri = Uri.parse(uriString)
+                val inputStream = context.contentResolver.openInputStream(uri)
+                val bitmap = BitmapFactory.decodeStream(inputStream)
+                inputStream?.close()
+                if (bitmap != null) {
+                    val palette = Palette.from(bitmap).generate()
+
+                    val vibrant = palette.getVibrantColor(0xFF842BFF.toInt())
+                    val darkVibrant = palette.getDarkVibrantColor(0xFF10152B.toInt())
+                    val darkMuted = palette.getDarkMutedColor(0xFF050713.toInt())
+                    val lightVibrant = palette.getLightVibrantColor(0xFF36CFFF.toInt())
+
+                    val mainBgHex = String.format("#%06X", 0xFFFFFF and darkMuted)
+                    val secBgHex = String.format("#%06X", 0xFFFFFF and darkVibrant)
+                    val violetHex = String.format("#%06X", 0xFFFFFF and vibrant)
+                    val cyanHex = String.format("#%06X", 0xFFFFFF and lightVibrant)
+
+                    updateColors(
+                        mainBg = mainBgHex,
+                        secBg = secBgHex,
+                        glass = "#171B35",
+                        violet = violetHex,
+                        blue = "#287BFF",
+                        cyan = cyanHex
+                    )
+                }
+            } catch (e: Exception) {
+                // Fail gracefully
+            }
         }
     }
 
@@ -141,12 +239,6 @@ class LauncherPreferencesRepository(private val context: Context) {
         }
     }
 
-    suspend fun setWallpaperUri(uriString: String) {
-        context.dataStore.edit { prefs ->
-            prefs[KEY_WALLPAPER] = uriString
-        }
-    }
-
     suspend fun resetThemeToDefault() {
         context.dataStore.edit { prefs ->
             prefs[KEY_AUTO_THEME] = true
@@ -156,7 +248,7 @@ class LauncherPreferencesRepository(private val context: Context) {
             prefs[KEY_VIOLET] = "#842BFF"
             prefs[KEY_BLUE] = "#287BFF"
             prefs[KEY_CYAN] = "#36CFFF"
-            prefs[KEY_WALLPAPER] = ""
+            prefs[KEY_WIDGETS] = ""
         }
     }
 }

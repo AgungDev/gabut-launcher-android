@@ -1,7 +1,6 @@
 package com.ganz.launcher.feature.settings
 
 import android.content.Intent
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -9,7 +8,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,10 +24,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ColorLens
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material3.Button
@@ -52,6 +49,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ganz.launcher.R
@@ -63,10 +61,15 @@ import com.ganz.launcher.data.LauncherThemeSettings
 
 @Composable
 fun SettingsView(
+    wallpaperUri: String = "",
+    topPadding: Dp = 0.dp,
+    bottomPadding: Dp = 0.dp,
     themeSettings: LauncherThemeSettings,
     onUpdateAutoTheme: (Boolean) -> Unit,
     onUpdateColors: (String, String, String, String, String, String) -> Unit,
+    onExtractColorsFromWallpaper: (String) -> Unit,
     onSetWallpaperUri: (String) -> Unit,
+    onRemoveWallpaper: () -> Unit,
     onResetDefaultTheme: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -85,37 +88,20 @@ fun SettingsView(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
         uri?.let {
-            onSetWallpaperUri(it.toString())
-            // Automatic wallpaper color extraction fallback
+            val uriStr = it.toString()
+            onSetWallpaperUri(uriStr)
             if (themeSettings.isAutoTheme) {
-                try {
-                    val inputStream = context.contentResolver.openInputStream(it)
-                    val bitmap = BitmapFactory.decodeStream(inputStream)
-                    inputStream?.close()
-                    bitmap?.let { b ->
-                        val sampleColor = b.getPixel(b.width / 2, b.height / 2)
-                        val hex = String.format("#%06X", 0xFFFFFF and sampleColor)
-                        onUpdateColors(
-                            "#050713",
-                            "#10152B",
-                            "#171B35",
-                            hex,
-                            "#287BFF",
-                            "#36CFFF"
-                        )
-                    }
-                } catch (e: Exception) {
-                    // Fail gracefully
-                }
+                onExtractColorsFromWallpaper(uriStr)
             }
         }
     }
 
-    FuturisticBackground {
+    FuturisticBackground(wallpaperUri = wallpaperUri) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 20.dp, vertical = 16.dp)
+                .padding(horizontal = 20.dp)
+                .padding(top = topPadding + 12.dp, bottom = bottomPadding + 12.dp)
         ) {
             // Header Bar
             Row(
@@ -134,7 +120,7 @@ fun SettingsView(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Default.ArrowBack,
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Back",
                             tint = colors.textPrimary,
                             modifier = Modifier.size(20.dp)
@@ -159,7 +145,72 @@ fun SettingsView(
                     .verticalScroll(scrollState),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Section 1: Visual Theme Mode
+                // Section 1: Independent Wallpaper Settings
+                GlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = 22.dp
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.Wallpaper,
+                                contentDescription = "Wallpaper",
+                                tint = colors.accentCyan,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = "Manajemen Wallpaper",
+                                color = colors.textPrimary,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = if (themeSettings.wallpaperUri.isNotBlank()) "Wallpaper Kustom Terpasang" else "Wallpaper Default (Futuristic Wave)",
+                            color = colors.textSecondary,
+                            fontSize = 12.sp
+                        )
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        Button(
+                            onClick = { wallpaperLauncher.launch("image/*") },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.electricBlue),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text(text = "Pilih Wallpaper Dari Galeri", color = Color.White, fontSize = 13.sp)
+                        }
+
+                        if (themeSettings.wallpaperUri.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = { onExtractColorsFromWallpaper(themeSettings.wallpaperUri) },
+                                    modifier = Modifier.weight(1f),
+                                    colors = ButtonDefaults.buttonColors(containerColor = colors.primaryViolet),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Text(text = "Ekstrak Warna Wallpaper", color = Color.White, fontSize = 11.sp)
+                                }
+                                Button(
+                                    onClick = onRemoveWallpaper,
+                                    modifier = Modifier.weight(1f),
+                                    colors = ButtonDefaults.buttonColors(containerColor = colors.glassPanel),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Text(text = "Gunakan Default", color = colors.textPrimary, fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Section 2: Visual Theme Mode Switch
                 GlassCard(
                     modifier = Modifier.fillMaxWidth(),
                     cornerRadius = 22.dp
@@ -180,13 +231,13 @@ fun SettingsView(
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Column {
                                     Text(
-                                        text = "Warna Otomatis Wallpaper",
+                                        text = "Ekstraksi Warna Otomatis",
                                         color = colors.textPrimary,
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
-                                        text = "Ekstrak tema visual secara otomatis dari wallpaper",
+                                        text = "Update warna UI otomatis saat mengganti wallpaper",
                                         color = colors.textSecondary,
                                         fontSize = 12.sp
                                     )
@@ -206,7 +257,7 @@ fun SettingsView(
                     }
                 }
 
-                // Section 2: Color Palette Settings
+                // Section 3: Color Palette Settings (Independent from Wallpaper)
                 GlassCard(
                     modifier = Modifier.fillMaxWidth(),
                     cornerRadius = 22.dp
@@ -221,7 +272,7 @@ fun SettingsView(
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
-                                text = "Palet Warna Manual",
+                                text = "Palet Warna Manual UI",
                                 color = colors.textPrimary,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold
@@ -286,39 +337,6 @@ fun SettingsView(
                             ) {
                                 Text(text = "Reset Default", color = colors.textPrimary, fontSize = 13.sp)
                             }
-                        }
-                    }
-                }
-
-                // Section 3: Wallpaper
-                GlassCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 22.dp
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.Wallpaper,
-                                contentDescription = "Wallpaper",
-                                tint = colors.accentCyan,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = "Wallpaper Launcher",
-                                color = colors.textPrimary,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Button(
-                            onClick = { wallpaperLauncher.launch("image/*") },
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(containerColor = colors.electricBlue),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text(text = "Pilih Wallpaper Dari Galeri", color = Color.White, fontSize = 13.sp)
                         }
                     }
                 }

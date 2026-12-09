@@ -1,9 +1,11 @@
 package com.ganz.launcher.feature.appdrawer
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,8 +20,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,6 +43,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,19 +52,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.graphics.drawable.toBitmap
-import com.ganz.launcher.core.design.theme.FuturisticBackground
-import com.ganz.launcher.core.design.theme.GlassButton
 import com.ganz.launcher.core.design.theme.GlassCard
 import com.ganz.launcher.core.design.theme.LocalCustomColors
 import com.ganz.launcher.core.platform.AppInfo
@@ -74,11 +81,16 @@ enum class AppCategory {
 
 @Composable
 fun AppDrawerView(
+    wallpaperUri: String = "",
+    topPadding: Dp = 0.dp,
+    bottomPadding: Dp = 0.dp,
     installedApps: List<AppInfo>,
     favoritePackageNames: Set<String>,
     onLaunchApp: (String) -> Unit,
     onToggleFavorite: (String) -> Unit,
-    onBackToHome: () -> Unit
+    onBackToHome: () -> Unit,
+    onInteractiveDrag: ((Float) -> Unit)? = null,
+    onInteractiveDragEnd: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val colors = LocalCustomColors.current
@@ -109,107 +121,188 @@ fun AppDrawerView(
         listOf("#") + ('A'..'Z').map { it.toString() }
     }
 
-    FuturisticBackground {
+    val isAtTop by remember {
+        derivedStateOf {
+            gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0
+        }
+    }
+
+    val nestedScrollConnection = remember(onBackToHome, onInteractiveDrag, onInteractiveDragEnd) {
+        object : NestedScrollConnection {
+            private var startedAtTop = false
+
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput) {
+                    if (isAtTop && available.y > 0f) {
+                        startedAtTop = true
+                    } else if (available.y < 0f || !isAtTop) {
+                        startedAtTop = false
+                    }
+                }
+
+                if (startedAtTop && isAtTop && available.y > 0f) {
+                    if (onInteractiveDrag != null) {
+                        onInteractiveDrag(available.y)
+                    }
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                if (startedAtTop && isAtTop && available.y > 0f) {
+                    if (onInteractiveDrag != null) {
+                        onInteractiveDrag(available.y)
+                    }
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                if (startedAtTop) {
+                    startedAtTop = false
+                    onInteractiveDragEnd?.invoke()
+                }
+                return super.onPostFling(consumed, available)
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.mainBackground.copy(alpha = 0.96f))
+            .nestedScroll(nestedScrollConnection)
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = 16.dp)
+                .padding(top = topPadding + 12.dp)
         ) {
-            // Top Search Bar
-            GlassCard(
+            // Header Bar & Categories Container
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
-                    .padding(horizontal = 16.dp),
-                cornerRadius = 26.dp
+                    .pointerInput(Unit) {
+                        detectVerticalDragGestures(
+                            onVerticalDrag = { change, dragAmount ->
+                                if (isAtTop && dragAmount > 0f) {
+                                    if (onInteractiveDrag != null) {
+                                        change.consume()
+                                        onInteractiveDrag(dragAmount)
+                                    }
+                                }
+                            },
+                            onDragEnd = {
+                                if (isAtTop) onInteractiveDragEnd?.invoke()
+                            },
+                            onDragCancel = {
+                                if (isAtTop) onInteractiveDragEnd?.invoke()
+                            }
+                        )
+                    }
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Search,
-                        contentDescription = "Search",
-                        tint = colors.textSecondary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    BasicTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        textStyle = TextStyle(
-                            color = colors.textPrimary,
-                            fontSize = 14.sp
-                        ),
-                        cursorBrush = SolidColor(colors.primaryViolet),
-                        decorationBox = { innerTextField ->
-                            if (searchQuery.isEmpty()) {
-                                Text(
-                                    text = "Cari aplikasi...",
-                                    color = colors.textSecondary,
+                Column {
+                    // Top Search Bar
+                    GlassCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .padding(horizontal = 16.dp),
+                        cornerRadius = 26.dp
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = "Search",
+                                tint = colors.textSecondary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            BasicTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                modifier = Modifier.weight(1f),
+                                singleLine = true,
+                                textStyle = TextStyle(
+                                    color = colors.textPrimary,
                                     fontSize = 14.sp
+                                ),
+                                cursorBrush = SolidColor(colors.primaryViolet),
+                                decorationBox = { innerTextField ->
+                                    if (searchQuery.isEmpty()) {
+                                        Text(
+                                            text = "Cari aplikasi...",
+                                            color = colors.textSecondary,
+                                            fontSize = 14.sp
+                                        )
+                                    }
+                                    innerTextField()
+                                }
+                            )
+                            if (searchQuery.isNotEmpty()) {
+                                Icon(
+                                    imageVector = Icons.Default.Clear,
+                                    contentDescription = "Clear",
+                                    tint = colors.textSecondary,
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .clickable { searchQuery = "" }
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.Mic,
+                                    contentDescription = "Voice Search",
+                                    tint = colors.textSecondary,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
-                            innerTextField()
                         }
-                    )
-                    if (searchQuery.isNotEmpty()) {
-                        Icon(
-                            imageVector = Icons.Default.Clear,
-                            contentDescription = "Clear",
-                            tint = colors.textSecondary,
-                            modifier = Modifier
-                                .size(20.dp)
-                                .clickable { searchQuery = "" }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Category Filter Pills
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CategoryPill(
+                            label = "Semua",
+                            icon = Icons.Default.GridView,
+                            isSelected = selectedCategory == AppCategory.SEMUA,
+                            onClick = { selectedCategory = AppCategory.SEMUA }
                         )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Default.Mic,
-                            contentDescription = "Voice Search",
-                            tint = colors.textSecondary,
-                            modifier = Modifier.size(20.dp)
+                        CategoryPill(
+                            label = "Favorit",
+                            icon = Icons.Default.Star,
+                            isSelected = selectedCategory == AppCategory.FAVORIT,
+                            onClick = { selectedCategory = AppCategory.FAVORIT }
+                        )
+                        CategoryPill(
+                            label = "Sistem",
+                            icon = Icons.Default.Settings,
+                            isSelected = selectedCategory == AppCategory.SISTEM,
+                            onClick = { selectedCategory = AppCategory.SISTEM }
+                        )
+                        CategoryPill(
+                            label = "Media",
+                            icon = Icons.Default.PlayArrow,
+                            isSelected = selectedCategory == AppCategory.MEDIA,
+                            onClick = { selectedCategory = AppCategory.MEDIA }
                         )
                     }
                 }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // Category Filter Pills
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                CategoryPill(
-                    label = "Semua",
-                    icon = Icons.Default.GridView,
-                    isSelected = selectedCategory == AppCategory.SEMUA,
-                    onClick = { selectedCategory = AppCategory.SEMUA }
-                )
-                CategoryPill(
-                    label = "Favorit",
-                    icon = Icons.Default.Star,
-                    isSelected = selectedCategory == AppCategory.FAVORIT,
-                    onClick = { selectedCategory = AppCategory.FAVORIT }
-                )
-                CategoryPill(
-                    label = "Sistem",
-                    icon = Icons.Default.Settings,
-                    isSelected = selectedCategory == AppCategory.SISTEM,
-                    onClick = { selectedCategory = AppCategory.SISTEM }
-                )
-                CategoryPill(
-                    label = "Media",
-                    icon = Icons.Default.PlayArrow,
-                    isSelected = selectedCategory == AppCategory.MEDIA,
-                    onClick = { selectedCategory = AppCategory.MEDIA }
-                )
             }
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -220,7 +313,7 @@ fun AppDrawerView(
                     .fillMaxWidth()
                     .weight(1f)
             ) {
-                // 4-Column App Grid
+                // 4-Column App Grid with stable keys
                 if (filteredApps.isEmpty()) {
                     Box(
                         modifier = Modifier
@@ -241,53 +334,49 @@ fun AppDrawerView(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 8.dp,
+                            bottom = bottomPadding + 24.dp
+                        ),
                         verticalArrangement = Arrangement.spacedBy(20.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        itemsIndexed(filteredApps) { _, app ->
+                        items(
+                            items = filteredApps,
+                            key = { app -> app.packageName }
+                        ) { app ->
+                            val isFav = favoritePackageNames.contains(app.packageName)
                             AppDrawerGridItem(
                                 app = app,
-                                isFavorite = favoritePackageNames.contains(app.packageName),
-                                onClick = { onLaunchApp(app.packageName) },
-                                onLongClick = { selectedAppForMenu = app }
+                                isFavorite = isFav,
+                                onLaunchApp = onLaunchApp,
+                                onSelectAppForMenu = { selectedAppForMenu = app }
                             )
                         }
                     }
                 }
 
-                // Alphabet Index Bar
-                Column(
-                    modifier = Modifier
-                        .width(26.dp)
-                        .fillMaxHeight()
-                        .padding(vertical = 4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
-                    alphabetList.forEach { char ->
-                        Text(
-                            text = char,
-                            color = colors.textSecondary,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier
-                                .clickable {
-                                    scope.launch {
-                                        val targetIndex = if (char == "#") 0 else {
-                                            filteredApps.indexOfFirst {
-                                                it.label.uppercase(Locale.ROOT).startsWith(char)
-                                            }
-                                        }
-                                        if (targetIndex >= 0) {
-                                            gridState.animateScrollToItem(targetIndex)
-                                        }
-                                    }
+                // Isolated Alphabet Index Bar (Zero main thread recomposition overhead on App Grid!)
+                AlphabetIndexBar(
+                    alphabetList = alphabetList,
+                    gridState = gridState,
+                    filteredApps = filteredApps,
+                    bottomPadding = bottomPadding,
+                    onLetterSelected = { char ->
+                        scope.launch {
+                            val targetIndex = if (char == "#") 0 else {
+                                filteredApps.indexOfFirst {
+                                    it.label.trim().uppercase(Locale.ROOT).startsWith(char)
                                 }
-                        )
+                            }
+                            if (targetIndex >= 0) {
+                                gridState.animateScrollToItem(targetIndex)
+                            }
+                        }
                     }
-                }
+                )
             }
         }
 
@@ -410,6 +499,80 @@ fun AppDrawerView(
 }
 
 @Composable
+fun AlphabetIndexBar(
+    alphabetList: List<String>,
+    gridState: LazyGridState,
+    filteredApps: List<AppInfo>,
+    bottomPadding: Dp,
+    onLetterSelected: (String) -> Unit
+) {
+    val visibleInitialLetters by remember(filteredApps, gridState) {
+        derivedStateOf {
+            val visibleInfos = gridState.layoutInfo.visibleItemsInfo
+            val set = mutableSetOf<String>()
+            for (info in visibleInfos) {
+                val index = info.index
+                if (index in filteredApps.indices) {
+                    val app = filteredApps[index]
+                    val firstChar = app.label.trim().uppercase(Locale.ROOT).take(1)
+                    if (firstChar.isNotEmpty() && firstChar[0] in 'A'..'Z') {
+                        set.add(firstChar)
+                    } else {
+                        set.add("#")
+                    }
+                }
+            }
+            set
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .width(26.dp)
+            .fillMaxHeight()
+            .padding(bottom = bottomPadding + 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        alphabetList.forEach { char ->
+            AlphabetLetterItem(
+                char = char,
+                isVisibleOnScreen = visibleInitialLetters.contains(char),
+                onClick = { onLetterSelected(char) }
+            )
+        }
+    }
+}
+
+@Composable
+fun AlphabetLetterItem(
+    char: String,
+    isVisibleOnScreen: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = LocalCustomColors.current
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(if (isVisibleOnScreen) 22.dp else 18.dp)
+            .clip(CircleShape)
+            .background(
+                if (isVisibleOnScreen) colors.primaryViolet.copy(alpha = 0.35f)
+                else Color.Transparent
+            )
+            .clickable(onClick = onClick)
+    ) {
+        Text(
+            text = char,
+            color = if (isVisibleOnScreen) colors.primaryViolet else colors.textSecondary.copy(alpha = 0.45f),
+            fontSize = if (isVisibleOnScreen) 12.sp else 10.sp,
+            fontWeight = if (isVisibleOnScreen) FontWeight.ExtraBold else FontWeight.Normal,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
 fun CategoryPill(
     label: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
@@ -447,13 +610,13 @@ fun CategoryPill(
     }
 }
 
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AppDrawerGridItem(
     app: AppInfo,
     isFavorite: Boolean,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit
+    onLaunchApp: (String) -> Unit,
+    onSelectAppForMenu: (AppInfo) -> Unit
 ) {
     val colors = LocalCustomColors.current
     Column(
@@ -461,8 +624,8 @@ fun AppDrawerGridItem(
         modifier = Modifier
             .fillMaxWidth()
             .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick
+                onClick = { onLaunchApp(app.packageName) },
+                onLongClick = { onSelectAppForMenu(app) }
             )
     ) {
         Box(
@@ -473,12 +636,10 @@ fun AppDrawerGridItem(
                 .padding(8.dp),
             contentAlignment = Alignment.Center
         ) {
-            if (app.icon != null) {
-                val bitmap = remember(app.icon) {
-                    app.icon.toBitmap().asImageBitmap()
-                }
+            val iconBitmap = app.iconBitmap
+            if (iconBitmap != null) {
                 Image(
-                    bitmap = bitmap,
+                    bitmap = iconBitmap,
                     contentDescription = app.label,
                     modifier = Modifier.fillMaxSize()
                 )
