@@ -140,7 +140,7 @@ class MainActivity : ComponentActivity() {
                 onDispose { }
             }
 
-            // Load installed apps
+            // Load installed apps and real device weather location
             LaunchedEffect(Unit) {
                 withContext(Dispatchers.IO) {
                     val apps = PackageManagerHelper.getInstalledApps(applicationContext)
@@ -148,6 +148,7 @@ class MainActivity : ComponentActivity() {
                         installedApps = apps
                     }
                 }
+                weatherService.updateLocationAndWeather(applicationContext)
             }
 
             // Register app install/uninstall receiver

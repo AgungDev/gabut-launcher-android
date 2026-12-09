@@ -99,11 +99,7 @@ fun HomeAppDrawerContainer(
 
     fun handleDragEnd() {
         val current = drawerProgress.value
-        if (current <= 0.05f && lastDragVelocity > 40f) {
-            // Swiped down on Home Screen -> Open Android Notification Shade
-            NotificationShadeHelper.expandNotificationShade(context)
-            animateToTarget(0f)
-        } else if (lastDragVelocity < -40f || (lastDragVelocity <= 0f && current > 0.22f)) {
+        if (lastDragVelocity < -40f || (lastDragVelocity <= 0f && current > 0.22f)) {
             // Dragged upward -> Smoothly animate to App Drawer (1f)
             animateToTarget(1f)
         } else if (lastDragVelocity > 40f || (lastDragVelocity >= 0f && current < 0.78f)) {
@@ -112,6 +108,7 @@ fun HomeAppDrawerContainer(
         } else {
             animateToTarget(if (current > 0.5f) 1f else 0f)
         }
+        lastDragVelocity = 0f
     }
 
     FuturisticBackground(wallpaperUri = wallpaperUri) {
@@ -187,6 +184,7 @@ fun HomeAppDrawerContainer(
                     onLaunchApp = onLaunchApp,
                     onToggleFavorite = onToggleFavorite,
                     onBackToHome = { animateToTarget(0f) },
+                    onOpenSettings = onOpenSettings,
                     onInteractiveDrag = { deltaPx -> handleDragDelta(deltaPx) },
                     onInteractiveDragEnd = { handleDragEnd() }
                 )

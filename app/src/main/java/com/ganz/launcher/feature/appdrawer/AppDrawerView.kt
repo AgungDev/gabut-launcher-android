@@ -55,6 +55,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -68,6 +69,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.graphics.drawable.toBitmap
 import com.ganz.launcher.core.design.theme.GlassCard
 import com.ganz.launcher.core.design.theme.LocalCustomColors
 import com.ganz.launcher.core.platform.AppInfo
@@ -89,6 +91,7 @@ fun AppDrawerView(
     onLaunchApp: (String) -> Unit,
     onToggleFavorite: (String) -> Unit,
     onBackToHome: () -> Unit,
+    onOpenSettings: () -> Unit = {},
     onInteractiveDrag: ((Float) -> Unit)? = null,
     onInteractiveDragEnd: (() -> Unit)? = null
 ) {
@@ -206,7 +209,7 @@ fun AppDrawerView(
                     }
             ) {
                 Column {
-                    // Top Search Bar
+                    // Top Search Bar with Settings Gear Button at Top-Right
                     GlassCard(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -257,6 +260,7 @@ fun AppDrawerView(
                                         .size(20.dp)
                                         .clickable { searchQuery = "" }
                                 )
+                                Spacer(modifier = Modifier.width(10.dp))
                             } else {
                                 Icon(
                                     imageVector = Icons.Default.Mic,
@@ -264,7 +268,18 @@ fun AppDrawerView(
                                     tint = colors.textSecondary,
                                     modifier = Modifier.size(20.dp)
                                 )
+                                Spacer(modifier = Modifier.width(10.dp))
                             }
+
+                            // Launcher Settings Button in Search Bar Top-Right
+                            Icon(
+                                imageVector = Icons.Default.Settings,
+                                contentDescription = "Pengaturan Launcher",
+                                tint = colors.primaryViolet,
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clickable { onOpenSettings() }
+                            )
                         }
                     }
 
@@ -358,7 +373,7 @@ fun AppDrawerView(
                     }
                 }
 
-                // Isolated Alphabet Index Bar (Zero main thread recomposition overhead on App Grid!)
+                // Isolated Alphabet Index Bar
                 AlphabetIndexBar(
                     alphabetList = alphabetList,
                     gridState = gridState,

@@ -35,13 +35,17 @@ import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Navigation
+import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -98,6 +102,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreenView(
     wallpaperUri: String = "",
@@ -162,20 +167,28 @@ fun HomeScreenView(
     val pagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
 
     // NestedScrollConnection to track upward drags (for App Drawer) and downward drags (for Notification Shade)
-    val homeNestedScrollConnection = remember(onOpenAppDrawer, onExpandNotificationShade, onInteractiveDrag, onInteractiveDragEnd) {
+    val homeNestedScrollConnection = remember(pagerState, onOpenAppDrawer, onExpandNotificationShade, onInteractiveDrag, onInteractiveDragEnd) {
         object : NestedScrollConnection {
             private var accumulatedDownDrag = 0f
 
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (source == NestedScrollSource.UserInput) {
-                    if (available.y < 0f) {
+                    val absX = kotlin.math.abs(available.x)
+                    val absY = kotlin.math.abs(available.y)
+
+                    if (pagerState.isScrollInProgress || absX > 2f || absX >= absY) {
+                        // Horizontal swipe between pages -> 100% block downward notification shade drag
+                        accumulatedDownDrag = 0f
+                    } else if (available.y < 0f && absY > absX * 3.0f) {
                         onInteractiveDrag?.invoke(available.y)
-                    } else if (available.y > 0f) {
+                    } else if (available.y > 0f && absY > absX * 3.0f) {
                         accumulatedDownDrag += available.y
-                        if (accumulatedDownDrag > 45f) {
+                        if (accumulatedDownDrag > 380f) {
                             accumulatedDownDrag = 0f
                             onExpandNotificationShade?.invoke()
                         }
+                    } else {
+                        accumulatedDownDrag = 0f
                     }
                 }
                 return Offset.Zero
@@ -187,14 +200,21 @@ fun HomeScreenView(
                 source: NestedScrollSource
             ): Offset {
                 if (source == NestedScrollSource.UserInput) {
-                    if (available.y < 0f) {
+                    val absX = kotlin.math.abs(available.x)
+                    val absY = kotlin.math.abs(available.y)
+
+                    if (pagerState.isScrollInProgress || absX > 2f || absX >= absY) {
+                        accumulatedDownDrag = 0f
+                    } else if (available.y < 0f && absY > absX * 3.0f) {
                         onInteractiveDrag?.invoke(available.y)
-                    } else if (available.y > 0f) {
+                    } else if (available.y > 0f && absY > absX * 3.0f) {
                         accumulatedDownDrag += available.y
-                        if (accumulatedDownDrag > 45f) {
+                        if (accumulatedDownDrag > 380f) {
                             accumulatedDownDrag = 0f
                             onExpandNotificationShade?.invoke()
                         }
+                    } else {
+                        accumulatedDownDrag = 0f
                     }
                 }
                 return Offset.Zero
@@ -212,6 +232,10 @@ fun HomeScreenView(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .combinedClickable(
+                    onClick = {},
+                    onLongClick = { isEditMode = true }
+                )
                 .nestedScroll(homeNestedScrollConnection)
         ) {
             Column(
@@ -220,75 +244,39 @@ fun HomeScreenView(
                     .padding(top = topPadding + 8.dp, bottom = bottomPadding + 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Persistent Header Bar
+                // Persistent Header Bar (Perfectly Symmetrical Brand & Description)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                        .padding(horizontal = 20.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.Start,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Image(
-                            painter = painterResource(id = R.drawable.ic_gbt_logo),
-                            contentDescription = "GBT Logo",
-                            modifier = Modifier.size(36.dp)
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_gbt_logo),
+                        contentDescription = "GBT Logo",
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                    )
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Column(
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            text = "G A B U T",
+                            color = colors.textPrimary,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 2.sp
                         )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                text = "G A B U T",
-                                color = colors.textPrimary,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 2.sp
-                            )
-                            Text(
-                                text = "Great Apps, Beautifully Unified Today.",
-                                color = colors.textSecondary,
-                                fontSize = 11.sp
-                            )
-                        }
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        // Edit Mode Toggle Button
-                        GlassButton(
-                            onClick = { isEditMode = !isEditMode },
-                            modifier = Modifier.size(42.dp),
-                            cornerRadius = 21.dp
-                        ) {
-                            Box(
-                                modifier = Modifier.fillMaxSize(),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = if (isEditMode) Icons.Default.Check else Icons.Default.Edit,
-                                    contentDescription = "Edit Widget",
-                                    tint = if (isEditMode) Color(0xFF4CAF50) else colors.accentCyan,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-
-                        // Settings Button
-                        GlassButton(
-                            onClick = onOpenSettings,
-                            modifier = Modifier.size(42.dp),
-                            cornerRadius = 21.dp
-                        ) {
-                            Box(
-                                modifier = Modifier.fillMaxSize(),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Settings,
-                                    contentDescription = "Settings",
-                                    tint = colors.textPrimary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Great Apps, Beautifully Unified Today.",
+                            color = colors.textSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium
+                        )
                     }
                 }
 
@@ -524,7 +512,7 @@ fun HomeScreenView(
                     }
                 }
 
-                // Bottom Glass Dock
+                // Bottom Glass Dock (Telephone, Contact, All Apps, Photo, Music)
                 Box(modifier = Modifier.padding(horizontal = 20.dp)) {
                     GlassCard(
                         modifier = Modifier
@@ -537,18 +525,21 @@ fun HomeScreenView(
                             horizontalArrangement = Arrangement.SpaceEvenly,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            // 1. Telepone
                             DockIconButton(
-                                vectorIcon = Icons.Default.Navigation,
+                                vectorIcon = Icons.Default.Phone,
                                 tint = Color(0xFF4CAF50),
                                 onClick = { launchDefaultDialer(context) }
                             )
 
+                            // 2. Contak
                             DockIconButton(
-                                vectorIcon = Icons.Default.Mic,
-                                tint = Color(0xFF2196F3),
-                                onClick = { launchDefaultMessaging(context) }
+                                vectorIcon = Icons.Default.Contacts,
+                                tint = Color(0xFF00BCD4),
+                                onClick = { launchDefaultContacts(context) }
                             )
 
+                            // 3. All App
                             DockIconButton(
                                 vectorIcon = Icons.Default.GridView,
                                 tint = colors.primaryViolet,
@@ -556,16 +547,18 @@ fun HomeScreenView(
                                 onClick = onOpenAppDrawer
                             )
 
+                            // 4. Foto
                             DockIconButton(
-                                vectorIcon = Icons.Default.PhotoCamera,
+                                vectorIcon = Icons.Default.PhotoLibrary,
                                 tint = Color(0xFFFF9800),
-                                onClick = { launchDefaultCamera(context) }
+                                onClick = { launchDefaultGallery(context) }
                             )
 
+                            // 5. Musik
                             DockIconButton(
-                                vectorIcon = Icons.Default.Settings,
-                                tint = colors.textSecondary,
-                                onClick = onOpenSettings
+                                vectorIcon = Icons.Default.MusicNote,
+                                tint = Color(0xFFE91E63),
+                                onClick = { launchDefaultMusic(context) }
                             )
                         }
                     }
@@ -1302,25 +1295,61 @@ private fun launchDefaultDialer(context: Context) {
     }
 }
 
-private fun launchDefaultMessaging(context: Context) {
+private fun launchDefaultContacts(context: Context) {
     try {
         val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
-            data = android.net.Uri.parse("sms:")
+            data = android.net.Uri.parse("content://contacts/people")
             addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)
     } catch (e: Exception) {
-        PackageManagerHelper.launchApp(context, "com.android.mms")
+        try {
+            val intent = android.content.Intent(android.content.Intent.ACTION_MAIN).apply {
+                addCategory(android.content.Intent.CATEGORY_APP_CONTACTS)
+                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        } catch (e2: Exception) {
+            PackageManagerHelper.launchApp(context, "com.android.contacts")
+        }
     }
 }
 
-private fun launchDefaultCamera(context: Context) {
+private fun launchDefaultGallery(context: Context) {
     try {
-        val intent = android.content.Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).apply {
+        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+            type = "image/*"
             addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)
     } catch (e: Exception) {
-        PackageManagerHelper.launchApp(context, "com.android.camera")
+        try {
+            val intent = android.content.Intent(android.content.Intent.ACTION_MAIN).apply {
+                addCategory(android.content.Intent.CATEGORY_APP_GALLERY)
+                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        } catch (e2: Exception) {
+            PackageManagerHelper.launchApp(context, "com.google.android.apps.photos")
+        }
+    }
+}
+
+private fun launchDefaultMusic(context: Context) {
+    try {
+        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+            type = "audio/*"
+            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    } catch (e: Exception) {
+        try {
+            val intent = android.content.Intent(android.provider.MediaStore.INTENT_ACTION_MUSIC_PLAYER).apply {
+                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        } catch (e2: Exception) {
+            PackageManagerHelper.launchApp(context, "com.google.android.music")
+        }
     }
 }
