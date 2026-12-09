@@ -1,6 +1,5 @@
 package com.ganz.launcher.feature.home
 
-import android.content.Context
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -85,10 +84,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
 import com.ganz.launcher.R
+import com.ganz.launcher.core.design.theme.AppIconBox
 import com.ganz.launcher.core.design.theme.FuturisticBackground
 import com.ganz.launcher.core.design.theme.GlassButton
 import com.ganz.launcher.core.design.theme.GlassCard
 import com.ganz.launcher.core.design.theme.LocalCustomColors
+import com.ganz.launcher.core.design.theme.rememberClockState
 import com.ganz.launcher.core.design.widget.LauncherWidgetInfo
 import com.ganz.launcher.core.design.widget.WidgetSize
 import com.ganz.launcher.core.design.widget.WidgetType
@@ -96,10 +97,6 @@ import com.ganz.launcher.core.platform.AppInfo
 import com.ganz.launcher.core.platform.PackageManagerHelper
 import com.ganz.launcher.data.LauncherPreferencesRepository
 import com.ganz.launcher.feature.weather.WeatherService
-import kotlinx.coroutines.delay
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import java.util.UUID
 
 private enum class TouchGestureMode {
@@ -126,29 +123,18 @@ fun HomeScreenView(
     onLockScreenShortcut: () -> Unit,
     weatherService: WeatherService,
     getDrawerProgress: (() -> Float)? = null,
+    onInteractiveDragStart: (() -> Unit)? = null,
     onInteractiveDrag: ((Float) -> Unit)? = null,
-    onInteractiveDragEnd: (() -> Unit)? = null,
+    onInteractiveDragEnd: ((Float) -> Unit)? = null,
     onExpandNotificationShade: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val colors = LocalCustomColors.current
 
-    var currentTime by remember { mutableStateOf(Date()) }
-
-    LaunchedEffect(Unit) {
-        while (true) {
-            currentTime = Date()
-            delay(1000L)
-        }
-    }
-
-    val hourFormat = SimpleDateFormat("HH", Locale.ROOT)
-    val minuteFormat = SimpleDateFormat("mm", Locale.ROOT)
-    val dateFormat = SimpleDateFormat("EEE, dd MMM yyyy", Locale.getDefault())
-
-    val hourString = hourFormat.format(currentTime)
-    val minuteString = minuteFormat.format(currentTime)
-    val dateString = dateFormat.format(currentTime)
+    val clockState = rememberClockState()
+    val hourString = clockState.hourString
+    val minuteString = clockState.minuteString
+    val dateString = clockState.dateString
 
     val favoriteApps = remember(installedApps, favoritePackageNames) {
         val mapped = favoritePackageNames.mapNotNull { pkg ->
@@ -174,7 +160,7 @@ fun HomeScreenView(
     val pagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
 
     // NestedScrollConnection with strict touch session gesture exclusivity between App Drawer & Notification Shade
-    val homeNestedScrollConnection = remember(pagerState, getDrawerProgress, onOpenAppDrawer, onExpandNotificationShade, onInteractiveDrag, onInteractiveDragEnd) {
+    val homeNestedScrollConnection = remember(pagerState, getDrawerProgress, onOpenAppDrawer, onExpandNotificationShade, onInteractiveDragStart, onInteractiveDrag, onInteractiveDragEnd) {
         object : NestedScrollConnection {
             private var gestureMode = TouchGestureMode.IDLE
             private var accumulatedDownDrag = 0f
@@ -192,9 +178,13 @@ fun HomeScreenView(
                         if (gestureMode == TouchGestureMode.IDLE) {
                             if (available.y < -5f && absY > absX * 2.5f) {
                                 gestureMode = TouchGestureMode.APP_DRAWER
+                                onInteractiveDragStart?.invoke()
                             } else if (available.y > 5f && absY > absX * 2.5f) {
                                 val isAppDrawerActive = (getDrawerProgress?.invoke() ?: 0f) > 0.01f
                                 gestureMode = if (isAppDrawerActive) TouchGestureMode.APP_DRAWER else TouchGestureMode.NOTIFICATION_SHADE
+                                if (gestureMode == TouchGestureMode.APP_DRAWER) {
+                                    onInteractiveDragStart?.invoke()
+                                }
                             }
                         }
 
@@ -238,9 +228,13 @@ fun HomeScreenView(
                         if (gestureMode == TouchGestureMode.IDLE) {
                             if (available.y < -5f && absY > absX * 2.5f) {
                                 gestureMode = TouchGestureMode.APP_DRAWER
+                                onInteractiveDragStart?.invoke()
                             } else if (available.y > 5f && absY > absX * 2.5f) {
                                 val isAppDrawerActive = (getDrawerProgress?.invoke() ?: 0f) > 0.01f
                                 gestureMode = if (isAppDrawerActive) TouchGestureMode.APP_DRAWER else TouchGestureMode.NOTIFICATION_SHADE
+                                if (gestureMode == TouchGestureMode.APP_DRAWER) {
+                                    onInteractiveDragStart?.invoke()
+                                }
                             }
                         }
 
@@ -269,10 +263,11 @@ fun HomeScreenView(
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
                 val wasAppDrawer = (gestureMode == TouchGestureMode.APP_DRAWER)
+                val flingY = available.y
                 gestureMode = TouchGestureMode.IDLE
                 accumulatedDownDrag = 0f
                 if (wasAppDrawer) {
-                    onInteractiveDragEnd?.invoke()
+                    onInteractiveDragEnd?.invoke(flingY)
                 }
                 return super.onPostFling(consumed, available)
             }
@@ -579,14 +574,14 @@ fun HomeScreenView(
                         DockIconButton(
                             vectorIcon = Icons.Default.Phone,
                             tint = Color(0xFF4CAF50),
-                            onClick = { launchDefaultDialer(context) }
+                            onClick = { PackageManagerHelper.launchDefaultDialer(context) }
                         )
 
                         // 2. Contak
                         DockIconButton(
                             vectorIcon = Icons.Default.Contacts,
                             tint = Color(0xFF00BCD4),
-                            onClick = { launchDefaultContacts(context) }
+                            onClick = { PackageManagerHelper.launchDefaultContacts(context) }
                         )
 
                         // 3. All App
@@ -601,14 +596,14 @@ fun HomeScreenView(
                         DockIconButton(
                             vectorIcon = Icons.Default.PhotoLibrary,
                             tint = Color(0xFFFF9800),
-                            onClick = { launchDefaultGallery(context) }
+                            onClick = { PackageManagerHelper.launchDefaultGallery(context) }
                         )
 
                         // 5. Musik
                         DockIconButton(
                             vectorIcon = Icons.Default.MusicNote,
                             tint = Color(0xFFE91E63),
-                            onClick = { launchDefaultMusic(context) }
+                            onClick = { PackageManagerHelper.launchDefaultMusic(context) }
                         )
                     }
                 }
@@ -1309,29 +1304,14 @@ fun AppGridItemCompact(
             .width(58.dp)
             .clickable(onClick = onClick)
     ) {
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(colors.secondaryBackground.copy(alpha = 0.8f))
-                .padding(6.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            if (app.iconBitmap != null) {
-                Image(
-                    bitmap = app.iconBitmap,
-                    contentDescription = app.label,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                Text(
-                    text = app.label.take(1),
-                    color = colors.textPrimary,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp
-                )
-            }
-        }
+        AppIconBox(
+            iconBitmap = app.iconBitmap,
+            label = app.label,
+            modifier = Modifier.size(48.dp),
+            shape = RoundedCornerShape(14.dp),
+            contentPadding = 6.dp,
+            fallbackFontSize = 18.sp
+        )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = app.label,
@@ -1404,71 +1384,4 @@ fun DockIconButton(
     }
 }
 
-private fun launchDefaultDialer(context: Context) {
-    try {
-        val intent = android.content.Intent(android.content.Intent.ACTION_DIAL)
-        intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(intent)
-    } catch (e: Exception) {
-        PackageManagerHelper.launchApp(context, "com.android.dialer")
-    }
-}
 
-private fun launchDefaultContacts(context: Context) {
-    try {
-        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
-            data = android.net.Uri.parse("content://contacts/people")
-            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(intent)
-    } catch (e: Exception) {
-        try {
-            val intent = android.content.Intent(android.content.Intent.ACTION_MAIN).apply {
-                addCategory(android.content.Intent.CATEGORY_APP_CONTACTS)
-                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(intent)
-        } catch (e2: Exception) {
-            PackageManagerHelper.launchApp(context, "com.android.contacts")
-        }
-    }
-}
-
-private fun launchDefaultGallery(context: Context) {
-    try {
-        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
-            type = "image/*"
-            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(intent)
-    } catch (e: Exception) {
-        try {
-            val intent = android.content.Intent(android.content.Intent.ACTION_MAIN).apply {
-                addCategory(android.content.Intent.CATEGORY_APP_GALLERY)
-                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(intent)
-        } catch (e2: Exception) {
-            PackageManagerHelper.launchApp(context, "com.google.android.apps.photos")
-        }
-    }
-}
-
-private fun launchDefaultMusic(context: Context) {
-    try {
-        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
-            type = "audio/*"
-            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(intent)
-    } catch (e: Exception) {
-        try {
-            val intent = android.content.Intent(android.provider.MediaStore.INTENT_ACTION_MUSIC_PLAYER).apply {
-                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(intent)
-        } catch (e2: Exception) {
-            PackageManagerHelper.launchApp(context, "com.google.android.music")
-        }
-    }
-}

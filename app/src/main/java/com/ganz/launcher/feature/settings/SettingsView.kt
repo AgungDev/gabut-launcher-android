@@ -60,6 +60,8 @@ import com.ganz.launcher.core.design.theme.FuturisticBackground
 import com.ganz.launcher.core.design.theme.GlassButton
 import com.ganz.launcher.core.design.theme.GlassCard
 import com.ganz.launcher.core.design.theme.LocalCustomColors
+import com.ganz.launcher.core.design.theme.parseColorSafely
+import com.ganz.launcher.core.platform.PackageManagerHelper
 import com.ganz.launcher.data.LauncherThemeSettings
 
 @Composable
@@ -385,19 +387,7 @@ fun SettingsView(
                         }
                         Spacer(modifier = Modifier.height(14.dp))
                         Button(
-                            onClick = {
-                                try {
-                                    val intent = Intent(Settings.ACTION_HOME_SETTINGS).apply {
-                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    }
-                                    context.startActivity(intent)
-                                } catch (e: Exception) {
-                                    val intent = Intent(Settings.ACTION_SETTINGS).apply {
-                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    }
-                                    context.startActivity(intent)
-                                }
-                            },
+                            onClick = { PackageManagerHelper.openDefaultHomeSettings(context) },
                             modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.buttonColors(containerColor = colors.primaryViolet),
                             shape = RoundedCornerShape(14.dp),
@@ -464,11 +454,7 @@ fun ColorHexRow(
 ) {
     val colors = LocalCustomColors.current
     val parsedColor = remember(hexValue) {
-        try {
-            Color(android.graphics.Color.parseColor(hexValue))
-        } catch (e: Exception) {
-            colors.primaryViolet
-        }
+        parseColorSafely(hexValue, colors.primaryViolet)
     }
 
     Row(

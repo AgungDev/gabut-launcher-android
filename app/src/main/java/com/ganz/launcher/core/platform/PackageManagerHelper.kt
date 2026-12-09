@@ -45,7 +45,7 @@ object PackageManagerHelper {
             }
 
             val iconBitmap = try {
-                icon.toBitmap(width = 120, height = 120).asImageBitmap()
+                icon.toBitmap(width = 96, height = 96, config = android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
             } catch (e: Exception) {
                 null
             }
@@ -152,4 +152,89 @@ object PackageManagerHelper {
             Toast.makeText(context, "Pembersihan memori selesai", Toast.LENGTH_SHORT).show()
         }
     }
+
+    fun launchDefaultDialer(context: Context) {
+        try {
+            val intent = Intent(Intent.ACTION_DIAL).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        } catch (e: Exception) {
+            launchApp(context, "com.android.dialer")
+        }
+    }
+
+    fun launchDefaultContacts(context: Context) {
+        try {
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                data = Uri.parse("content://contacts/people")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        } catch (e: Exception) {
+            try {
+                val intent = Intent(Intent.ACTION_MAIN).apply {
+                    addCategory(Intent.CATEGORY_APP_CONTACTS)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+            } catch (e2: Exception) {
+                launchApp(context, "com.android.contacts")
+            }
+        }
+    }
+
+    fun launchDefaultGallery(context: Context) {
+        try {
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                type = "image/*"
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        } catch (e: Exception) {
+            try {
+                val intent = Intent(Intent.ACTION_MAIN).apply {
+                    addCategory(Intent.CATEGORY_APP_GALLERY)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+            } catch (e2: Exception) {
+                launchApp(context, "com.google.android.apps.photos")
+            }
+        }
+    }
+
+    fun launchDefaultMusic(context: Context) {
+        try {
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                type = "audio/*"
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        } catch (e: Exception) {
+            try {
+                val intent = Intent(android.provider.MediaStore.INTENT_ACTION_MUSIC_PLAYER).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+            } catch (e2: Exception) {
+                launchApp(context, "com.google.android.music")
+            }
+        }
+    }
+
+    fun openDefaultHomeSettings(context: Context) {
+        try {
+            val intent = Intent(Settings.ACTION_HOME_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        } catch (e: Exception) {
+            val intent = Intent(Settings.ACTION_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }
+    }
 }
+

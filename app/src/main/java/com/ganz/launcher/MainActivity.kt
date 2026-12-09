@@ -40,6 +40,7 @@ import com.ganz.launcher.core.design.theme.GlassBorderColor
 import com.ganz.launcher.core.design.theme.PrimaryViolet
 import com.ganz.launcher.core.design.theme.TextPrimary
 import com.ganz.launcher.core.design.theme.TextSecondary
+import com.ganz.launcher.core.design.theme.parseColorSafely
 import com.ganz.launcher.core.platform.AppInfo
 import com.ganz.launcher.core.platform.LauncherAdminReceiver
 import com.ganz.launcher.core.platform.PackageManagerHelper
@@ -295,14 +296,6 @@ class MainActivity : ComponentActivity() {
             } catch (e: Exception) {
                 onSimulate()
             }
-        }
-    }
-
-    private fun parseColorSafely(hex: String, defaultColor: Color): Color {
-        return try {
-            Color(AndroidColor.parseColor(hex))
-        } catch (e: Exception) {
-            defaultColor
         }
     }
 }

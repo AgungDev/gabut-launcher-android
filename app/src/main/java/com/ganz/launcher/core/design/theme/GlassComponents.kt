@@ -14,12 +14,15 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
@@ -27,12 +30,16 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.ganz.launcher.R
 import kotlin.math.roundToInt
 
@@ -51,19 +58,27 @@ fun FuturisticBackground(
         if (wallpaperUri.isNotBlank()) {
             try {
                 val uri = Uri.parse(wallpaperUri)
-                val inputStream = context.contentResolver.openInputStream(uri)
-                val b = BitmapFactory.decodeStream(inputStream)
-                inputStream?.close()
-                b
+                val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    BitmapFactory.decodeStream(stream, null, options)
+                }
+                var sampleSize = 1
+                val maxDim = 1280
+                while (options.outWidth / sampleSize > maxDim || options.outHeight / sampleSize > maxDim) {
+                    sampleSize *= 2
+                }
+                val decodeOptions = BitmapFactory.Options().apply {
+                    inSampleSize = sampleSize
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                }
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    BitmapFactory.decodeStream(stream, null, decodeOptions)
+                }
             } catch (e: Exception) {
                 null
             }
         } else {
-            try {
-                BitmapFactory.decodeResource(context.resources, R.drawable.bg)
-            } catch (e: Exception) {
-                null
-            }
+            null
         }
     }
 
@@ -93,13 +108,6 @@ fun FuturisticBackground(
                 Image(
                     bitmap = rawWallpaperImageBitmap,
                     contentDescription = "Wallpaper",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                Image(
-                    painter = painterResource(id = R.drawable.bg),
-                    contentDescription = "Default Wallpaper",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -222,6 +230,41 @@ fun GlassButton(
         cornerRadius = cornerRadius,
         content = content
     )
+}
+
+@Composable
+fun AppIconBox(
+    iconBitmap: ImageBitmap?,
+    label: String,
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(16.dp),
+    backgroundColor: Color = LocalCustomColors.current.secondaryBackground.copy(alpha = 0.85f),
+    contentPadding: Dp = 8.dp,
+    fallbackFontSize: TextUnit = 20.sp
+) {
+    val colors = LocalCustomColors.current
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(backgroundColor)
+            .padding(contentPadding),
+        contentAlignment = Alignment.Center
+    ) {
+        if (iconBitmap != null) {
+            Image(
+                bitmap = iconBitmap,
+                contentDescription = label,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Text(
+                text = label.take(1),
+                color = colors.textPrimary,
+                fontWeight = FontWeight.Bold,
+                fontSize = fallbackFontSize
+            )
+        }
+    }
 }
 
 /**

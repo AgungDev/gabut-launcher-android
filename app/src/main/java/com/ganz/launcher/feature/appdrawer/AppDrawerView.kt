@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.ganz.launcher.core.design.theme.AppIconBox
 import com.ganz.launcher.core.design.theme.GlassCard
 import com.ganz.launcher.core.design.theme.LocalCustomColors
 import com.ganz.launcher.core.platform.AppInfo
@@ -89,8 +90,9 @@ fun AppDrawerView(
     onToggleFavorite: (String) -> Unit,
     onBackToHome: () -> Unit,
     onOpenSettings: () -> Unit = {},
+    onInteractiveDragStart: (() -> Unit)? = null,
     onInteractiveDrag: ((Float) -> Unit)? = null,
-    onInteractiveDragEnd: (() -> Unit)? = null
+    onInteractiveDragEnd: ((Float) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val colors = LocalCustomColors.current
@@ -127,23 +129,24 @@ fun AppDrawerView(
         }
     }
 
-    val nestedScrollConnection = remember(onBackToHome, onInteractiveDrag, onInteractiveDragEnd) {
+    val nestedScrollConnection = remember(onBackToHome, onInteractiveDragStart, onInteractiveDrag, onInteractiveDragEnd) {
         object : NestedScrollConnection {
             private var startedAtTop = false
 
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (source == NestedScrollSource.UserInput) {
                     if (isAtTop && available.y > 0f) {
-                        startedAtTop = true
+                        if (!startedAtTop) {
+                            startedAtTop = true
+                            onInteractiveDragStart?.invoke()
+                        }
                     } else if (available.y < 0f || !isAtTop) {
                         startedAtTop = false
                     }
                 }
 
                 if (startedAtTop && isAtTop && available.y > 0f) {
-                    if (onInteractiveDrag != null) {
-                        onInteractiveDrag(available.y)
-                    }
+                    onInteractiveDrag?.invoke(available.y)
                 }
                 return Offset.Zero
             }
@@ -154,9 +157,7 @@ fun AppDrawerView(
                 source: NestedScrollSource
             ): Offset {
                 if (startedAtTop && isAtTop && available.y > 0f) {
-                    if (onInteractiveDrag != null) {
-                        onInteractiveDrag(available.y)
-                    }
+                    onInteractiveDrag?.invoke(available.y)
                 }
                 return Offset.Zero
             }
@@ -164,7 +165,7 @@ fun AppDrawerView(
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
                 if (startedAtTop) {
                     startedAtTop = false
-                    onInteractiveDragEnd?.invoke()
+                    onInteractiveDragEnd?.invoke(available.y)
                 }
                 return super.onPostFling(consumed, available)
             }
@@ -188,6 +189,11 @@ fun AppDrawerView(
                     .fillMaxWidth()
                     .pointerInput(Unit) {
                         detectVerticalDragGestures(
+                            onDragStart = {
+                                if (isAtTop) {
+                                    onInteractiveDragStart?.invoke()
+                                }
+                            },
                             onVerticalDrag = { change, dragAmount ->
                                 if (isAtTop && dragAmount > 0f) {
                                     if (onInteractiveDrag != null) {
@@ -197,10 +203,10 @@ fun AppDrawerView(
                                 }
                             },
                             onDragEnd = {
-                                if (isAtTop) onInteractiveDragEnd?.invoke()
+                                if (isAtTop) onInteractiveDragEnd?.invoke(0f)
                             },
                             onDragCancel = {
-                                if (isAtTop) onInteractiveDragEnd?.invoke()
+                                if (isAtTop) onInteractiveDragEnd?.invoke(0f)
                             }
                         )
                     }
@@ -415,17 +421,15 @@ fun AppDrawerView(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            val iconBitmap = app.iconBitmap
-                            if (iconBitmap != null) {
-                                Image(
-                                    bitmap = iconBitmap,
-                                    contentDescription = app.label,
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                            }
+                            AppIconBox(
+                                iconBitmap = app.iconBitmap,
+                                label = app.label,
+                                modifier = Modifier.size(38.dp),
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = 4.dp,
+                                fallbackFontSize = 16.sp
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
                             Text(
                                 text = app.label,
                                 fontWeight = FontWeight.Bold,
@@ -697,29 +701,15 @@ fun AppDrawerGridItem(
                 onLongClick = { onSelectAppForMenu(app) }
             )
     ) {
-        Box(
-            modifier = Modifier
-                .size(56.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(colors.secondaryBackground.copy(alpha = 0.85f))
-                .padding(8.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            val iconBitmap = app.iconBitmap
-            if (iconBitmap != null) {
-                Image(
-                    bitmap = iconBitmap,
-                    contentDescription = app.label,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                Text(
-                    text = app.label.take(1),
-                    color = colors.textPrimary,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 20.sp
-                )
-            }
+        Box(contentAlignment = Alignment.Center) {
+            AppIconBox(
+                iconBitmap = app.iconBitmap,
+                label = app.label,
+                modifier = Modifier.size(56.dp),
+                shape = RoundedCornerShape(16.dp),
+                contentPadding = 8.dp,
+                fallbackFontSize = 20.sp
+            )
 
             if (isFavorite) {
                 Box(

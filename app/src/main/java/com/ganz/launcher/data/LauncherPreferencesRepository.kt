@@ -174,9 +174,10 @@ class LauncherPreferencesRepository(private val context: Context) {
         withContext(Dispatchers.IO) {
             try {
                 val uri = Uri.parse(uriString)
-                val inputStream = context.contentResolver.openInputStream(uri)
-                val bitmap = BitmapFactory.decodeStream(inputStream)
-                inputStream?.close()
+                val options = BitmapFactory.Options().apply { inSampleSize = 4 }
+                val bitmap = context.contentResolver.openInputStream(uri)?.use { stream ->
+                    BitmapFactory.decodeStream(stream, null, options)
+                }
                 if (bitmap != null) {
                     val palette = Palette.from(bitmap).generate()
 

@@ -49,11 +49,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ganz.launcher.core.design.theme.FuturisticBackground
 import com.ganz.launcher.core.design.theme.LocalCustomColors
-import kotlinx.coroutines.delay
-import java.text.SimpleDateFormat
+import com.ganz.launcher.core.design.theme.rememberClockState
 import java.util.Calendar
-import java.util.Date
-import java.util.Locale
 
 @Composable
 fun LockScreenView(
@@ -63,22 +60,10 @@ fun LockScreenView(
 ) {
     val colors = LocalCustomColors.current
 
-    var currentTime by remember { mutableStateOf(Date()) }
-
-    LaunchedEffect(Unit) {
-        while (true) {
-            currentTime = Date()
-            delay(1000L)
-        }
-    }
-
-    val hourFormat = SimpleDateFormat("HH", Locale.ROOT)
-    val minuteFormat = SimpleDateFormat("mm", Locale.ROOT)
-    val dateFormat = SimpleDateFormat("EEE, dd MMM yyyy", Locale.getDefault())
-
-    val hourString = hourFormat.format(currentTime)
-    val minuteString = minuteFormat.format(currentTime)
-    val dateString = dateFormat.format(currentTime)
+    val clockState = rememberClockState()
+    val hourString = clockState.hourString
+    val minuteString = clockState.minuteString
+    val dateString = clockState.dateString
 
     val hourNum = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
     val greeting = when (hourNum) {

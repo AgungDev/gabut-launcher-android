@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -28,6 +29,7 @@ import com.ganz.launcher.core.platform.NotificationShadeHelper
 import com.ganz.launcher.feature.appdrawer.AppDrawerView
 import com.ganz.launcher.feature.weather.WeatherService
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 @Composable
 fun HomeAppDrawerContainer(
@@ -72,7 +74,13 @@ fun HomeAppDrawerContainer(
         }
     }
 
-    var lastDragVelocity by remember { mutableFloatStateOf(0f) }
+    var lastDragTimestamp by remember { mutableLongStateOf(0L) }
+    var trackedVelocityY by remember { mutableFloatStateOf(0f) }
+
+    fun resetVelocityTracking() {
+        lastDragTimestamp = System.currentTimeMillis()
+        trackedVelocityY = 0f
+    }
 
     fun animateToTarget(target: Float) {
         scope.launch {
@@ -88,7 +96,18 @@ fun HomeAppDrawerContainer(
     }
 
     fun handleDragDelta(deltaPx: Float) {
-        lastDragVelocity = deltaPx
+        val now = System.currentTimeMillis()
+        if (lastDragTimestamp > 0L) {
+            val dt = (now - lastDragTimestamp) / 1000f
+            if (dt in 0.001f..0.2f) {
+                val instantVelocity = deltaPx / dt
+                trackedVelocityY = trackedVelocityY * 0.3f + instantVelocity * 0.7f
+            } else if (dt > 0.2f) {
+                trackedVelocityY = 0f
+            }
+        }
+        lastDragTimestamp = now
+
         val currentProgress = drawerProgress.value
         val progressDelta = -deltaPx / screenHeightPx
         val newProgress = (currentProgress + progressDelta).coerceIn(0f, 1f)
@@ -97,18 +116,27 @@ fun HomeAppDrawerContainer(
         }
     }
 
-    fun handleDragEnd() {
+    fun handleDragEnd(flingVelocityY: Float = 0f) {
+        val now = System.currentTimeMillis()
+        val dt = if (lastDragTimestamp > 0L) (now - lastDragTimestamp) / 1000f else 1f
+
+        val effectiveVelocity = when {
+            abs(flingVelocityY) > 10f -> flingVelocityY
+            dt > 0.15f -> 0f // Touch paused before release -> zero velocity
+            else -> trackedVelocityY
+        }
+
         val current = drawerProgress.value
-        if (lastDragVelocity < -40f || (lastDragVelocity <= 0f && current > 0.22f)) {
-            // Dragged upward -> Smoothly animate to App Drawer (1f)
+        if (effectiveVelocity < -300f || (effectiveVelocity <= 0f && current > 0.22f)) {
+            // Dragged/Flung upward -> Smoothly animate to App Drawer (1f)
             animateToTarget(1f)
-        } else if (lastDragVelocity > 40f || (lastDragVelocity >= 0f && current < 0.78f)) {
-            // Dragged downward -> Smoothly animate to Home Screen (0f)
+        } else if (effectiveVelocity > 300f || (effectiveVelocity >= 0f && current < 0.78f)) {
+            // Dragged/Flung downward -> Smoothly animate to Home Screen (0f)
             animateToTarget(0f)
         } else {
             animateToTarget(if (current > 0.5f) 1f else 0f)
         }
-        lastDragVelocity = 0f
+        resetVelocityTracking()
     }
 
     FuturisticBackground(wallpaperUri = wallpaperUri) {
@@ -117,6 +145,9 @@ fun HomeAppDrawerContainer(
                 .fillMaxSize()
                 .pointerInput(Unit) {
                     detectVerticalDragGestures(
+                        onDragStart = {
+                            resetVelocityTracking()
+                        },
                         onVerticalDrag = { change, dragAmount ->
                             change.consume()
                             handleDragDelta(dragAmount)
@@ -157,8 +188,9 @@ fun HomeAppDrawerContainer(
                     onCleanMemory = onCleanMemory,
                     onLockScreenShortcut = onLockScreenShortcut,
                     weatherService = weatherService,
+                    onInteractiveDragStart = { resetVelocityTracking() },
                     onInteractiveDrag = { deltaPx -> handleDragDelta(deltaPx) },
-                    onInteractiveDragEnd = { handleDragEnd() },
+                    onInteractiveDragEnd = { velocityY -> handleDragEnd(velocityY) },
                     onExpandNotificationShade = {
                         NotificationShadeHelper.expandNotificationShade(context)
                     }
@@ -185,10 +217,12 @@ fun HomeAppDrawerContainer(
                     onToggleFavorite = onToggleFavorite,
                     onBackToHome = { animateToTarget(0f) },
                     onOpenSettings = onOpenSettings,
+                    onInteractiveDragStart = { resetVelocityTracking() },
                     onInteractiveDrag = { deltaPx -> handleDragDelta(deltaPx) },
-                    onInteractiveDragEnd = { handleDragEnd() }
+                    onInteractiveDragEnd = { velocityY -> handleDragEnd(velocityY) }
                 )
             }
         }
     }
 }
+

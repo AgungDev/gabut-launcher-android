@@ -25,3 +25,12 @@ data class CustomLauncherColors(
     val textSecondary: Color = TextSecondary,
     val glassBorder: Color = GlassBorderColor
 )
+
+fun parseColorSafely(hex: String, defaultColor: Color): Color {
+    return try {
+        Color(android.graphics.Color.parseColor(hex))
+    } catch (e: Exception) {
+        defaultColor
+    }
+}
+
