@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.ganz.launcher.core.design.theme.AppIconBox
+import com.ganz.launcher.core.design.theme.CustomLauncherColors
 import com.ganz.launcher.core.design.theme.GlassCard
 import com.ganz.launcher.core.design.theme.LocalCustomColors
 import com.ganz.launcher.core.platform.AppInfo
@@ -104,6 +105,9 @@ fun AppDrawerView(
     var selectedAppForMenu by remember { mutableStateOf<AppInfo?>(null) }
 
     val filteredApps = remember(installedApps, favoritePackageNames, searchQuery, selectedCategory) {
+        val query = searchQuery.trim().lowercase(Locale.ROOT)
+        val isQueryBlank = query.isEmpty()
+
         installedApps.filter { app ->
             val matchesCategory = when (selectedCategory) {
                 AppCategory.SEMUA -> true
@@ -111,16 +115,44 @@ fun AppDrawerView(
                 AppCategory.SISTEM -> app.isSystemApp
                 AppCategory.MEDIA -> app.isMediaApp
             }
-            val matchesQuery = if (searchQuery.isBlank()) true else {
-                app.label.lowercase(Locale.ROOT).contains(searchQuery.lowercase(Locale.ROOT)) ||
-                        app.packageName.lowercase(Locale.ROOT).contains(searchQuery.lowercase(Locale.ROOT))
+            if (!matchesCategory) return@filter false
+
+            if (isQueryBlank) true else {
+                app.label.lowercase(Locale.ROOT).contains(query) ||
+                        app.packageName.lowercase(Locale.ROOT).contains(query)
             }
-            matchesCategory && matchesQuery
-        }.sortedBy { it.label.lowercase(Locale.ROOT) }
+        }
+    }
+
+    val letterIndexMap = remember(filteredApps) {
+        val map = mutableMapOf<String, Int>()
+        map["#"] = 0
+        filteredApps.forEachIndexed { index, app ->
+            val letter = app.initialLetter
+            if (!map.containsKey(letter)) {
+                map[letter] = index
+            }
+        }
+        map
     }
 
     val alphabetList = remember {
         listOf("#") + ('A'..'Z').map { it.toString() }
+    }
+
+    val onLetterClickLambda: (String) -> Unit = remember(letterIndexMap) {
+        { char ->
+            val targetIndex = letterIndexMap[char] ?: -1
+            if (targetIndex >= 0) {
+                scope.launch {
+                    gridState.animateScrollToItem(targetIndex)
+                }
+            }
+        }
+    }
+
+    val onSelectAppLambda: (AppInfo) -> Unit = remember {
+        { app -> selectedAppForMenu = app }
     }
 
     val isAtTop by remember {
@@ -175,7 +207,7 @@ fun AppDrawerView(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.mainBackground.copy(alpha = 0.92f))
+            .background(colors.mainBackground.copy(alpha = 0.70f))
             .nestedScroll(nestedScrollConnection)
     ) {
         Column(
@@ -363,14 +395,16 @@ fun AppDrawerView(
                     ) {
                         items(
                             items = filteredApps,
-                            key = { app -> app.packageName }
+                            key = { app -> app.packageName },
+                            contentType = { "app_drawer_item" }
                         ) { app ->
                             val isFav = favoritePackageNames.contains(app.packageName)
                             AppDrawerGridItem(
                                 app = app,
                                 isFavorite = isFav,
+                                colors = colors,
                                 onLaunchApp = onLaunchApp,
-                                onSelectAppForMenu = { selectedAppForMenu = app }
+                                onSelectAppForMenu = onSelectAppLambda
                             )
                         }
                     }
@@ -382,18 +416,8 @@ fun AppDrawerView(
                     gridState = gridState,
                     filteredApps = filteredApps,
                     bottomPadding = bottomPadding,
-                    onLetterSelected = { char ->
-                        scope.launch {
-                            val targetIndex = if (char == "#") 0 else {
-                                filteredApps.indexOfFirst {
-                                    it.label.trim().uppercase(Locale.ROOT).startsWith(char)
-                                }
-                            }
-                            if (targetIndex >= 0) {
-                                gridState.animateScrollToItem(targetIndex)
-                            }
-                        }
-                    }
+                    colors = colors,
+                    onLetterSelected = onLetterClickLambda
                 )
             }
         }
@@ -577,22 +601,18 @@ fun AlphabetIndexBar(
     gridState: LazyGridState,
     filteredApps: List<AppInfo>,
     bottomPadding: Dp,
+    colors: CustomLauncherColors = LocalCustomColors.current,
     onLetterSelected: (String) -> Unit
 ) {
-    val visibleInitialLetters by remember(filteredApps, gridState) {
+    val visibleInitialLetters by remember(filteredApps) {
         derivedStateOf {
             val visibleInfos = gridState.layoutInfo.visibleItemsInfo
+            if (visibleInfos.isEmpty()) return@derivedStateOf emptySet<String>()
             val set = mutableSetOf<String>()
             for (info in visibleInfos) {
                 val index = info.index
                 if (index in filteredApps.indices) {
-                    val app = filteredApps[index]
-                    val firstChar = app.label.trim().uppercase(Locale.ROOT).take(1)
-                    if (firstChar.isNotEmpty() && firstChar[0] in 'A'..'Z') {
-                        set.add(firstChar)
-                    } else {
-                        set.add("#")
-                    }
+                    set.add(filteredApps[index].initialLetter)
                 }
             }
             set
@@ -611,7 +631,8 @@ fun AlphabetIndexBar(
             AlphabetLetterItem(
                 char = char,
                 isVisibleOnScreen = visibleInitialLetters.contains(char),
-                onClick = { onLetterSelected(char) }
+                colors = colors,
+                onClick = onLetterSelected
             )
         }
     }
@@ -621,9 +642,9 @@ fun AlphabetIndexBar(
 fun AlphabetLetterItem(
     char: String,
     isVisibleOnScreen: Boolean,
-    onClick: () -> Unit
+    colors: CustomLauncherColors = LocalCustomColors.current,
+    onClick: (String) -> Unit
 ) {
-    val colors = LocalCustomColors.current
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
@@ -633,7 +654,7 @@ fun AlphabetLetterItem(
                 if (isVisibleOnScreen) colors.primaryViolet.copy(alpha = 0.35f)
                 else Color.Transparent
             )
-            .clickable(onClick = onClick)
+            .clickable { onClick(char) }
     ) {
         Text(
             text = char,
@@ -688,10 +709,10 @@ fun CategoryPill(
 fun AppDrawerGridItem(
     app: AppInfo,
     isFavorite: Boolean,
+    colors: CustomLauncherColors = LocalCustomColors.current,
     onLaunchApp: (String) -> Unit,
     onSelectAppForMenu: (AppInfo) -> Unit
 ) {
-    val colors = LocalCustomColors.current
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
@@ -705,6 +726,7 @@ fun AppDrawerGridItem(
             AppIconBox(
                 iconBitmap = app.iconBitmap,
                 label = app.label,
+                colors = colors,
                 modifier = Modifier.size(56.dp),
                 shape = RoundedCornerShape(16.dp),
                 contentPadding = 8.dp,

@@ -172,21 +172,56 @@ fun SettingsView(
                             )
                         }
                         Spacer(modifier = Modifier.height(8.dp))
+                        val wallpaperStatusText = when {
+                            themeSettings.wallpaperUri.equals("system", ignoreCase = true) -> "Wallpaper Sistem Terpasang"
+                            themeSettings.wallpaperUri.isNotBlank() -> "Wallpaper Galeri Terpasang"
+                            else -> "Wallpaper Default (Futuristic Wave)"
+                        }
                         Text(
-                            text = if (themeSettings.wallpaperUri.isNotBlank()) "Wallpaper Kustom Terpasang" else "Wallpaper Default (Futuristic Wave)",
+                            text = wallpaperStatusText,
                             color = colors.textSecondary,
                             fontSize = 12.sp
                         )
                         Spacer(modifier = Modifier.height(14.dp))
 
-                        Button(
-                            onClick = { wallpaperLauncher.launch("image/*") },
+                        Row(
                             modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(containerColor = colors.electricBlue),
-                            shape = RoundedCornerShape(14.dp),
-                            contentPadding = PaddingValues(vertical = 12.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(text = "Pilih Wallpaper Dari Galeri", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Button(
+                                onClick = {
+                                    onSetWallpaperUri("system")
+                                    onExtractColorsFromWallpaper("system")
+                                },
+                                modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (themeSettings.wallpaperUri.equals("system", ignoreCase = true)) colors.primaryViolet else colors.glassPanel
+                                ),
+                                shape = RoundedCornerShape(14.dp),
+                                contentPadding = PaddingValues(vertical = 12.dp)
+                            ) {
+                                Text(
+                                    text = "Wallpaper Sistem",
+                                    color = colors.textPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+
+                            Button(
+                                onClick = { wallpaperLauncher.launch("image/*") },
+                                modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.buttonColors(containerColor = colors.electricBlue),
+                                shape = RoundedCornerShape(14.dp),
+                                contentPadding = PaddingValues(vertical = 12.dp)
+                            ) {
+                                Text(
+                                    text = "Dari Galeri",
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
 
                         if (themeSettings.wallpaperUri.isNotBlank()) {

@@ -170,7 +170,11 @@ class MainActivity : ComponentActivity() {
                     addAction(Intent.ACTION_PACKAGE_CHANGED)
                     addDataScheme("package")
                 }
-                registerReceiver(receiver, filter)
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                    registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+                } else {
+                    registerReceiver(receiver, filter)
+                }
 
                 onDispose {
                     unregisterReceiver(receiver)

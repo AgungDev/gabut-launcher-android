@@ -3,6 +3,7 @@ package com.ganz.launcher.data
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
+import androidx.core.graphics.drawable.toBitmap
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -169,41 +170,120 @@ class LauncherPreferencesRepository(private val context: Context) {
         }
     }
 
+    @android.annotation.SuppressLint("MissingPermission")
     suspend fun extractAndApplyColorsFromWallpaper(uriString: String) {
         if (uriString.isBlank()) return
         withContext(Dispatchers.IO) {
             try {
-                val uri = Uri.parse(uriString)
-                val options = BitmapFactory.Options().apply { inSampleSize = 4 }
-                val bitmap = context.contentResolver.openInputStream(uri)?.use { stream ->
-                    BitmapFactory.decodeStream(stream, null, options)
-                }
-                if (bitmap != null) {
-                    val palette = Palette.from(bitmap).generate()
+                if (uriString.equals("system", ignoreCase = true)) {
+                    val wm = android.app.WallpaperManager.getInstance(context)
+                    var extractedNative = false
 
-                    val vibrant = palette.getVibrantColor(0xFF842BFF.toInt())
-                    val darkVibrant = palette.getDarkVibrantColor(0xFF10152B.toInt())
-                    val darkMuted = palette.getDarkMutedColor(0xFF050713.toInt())
-                    val lightVibrant = palette.getLightVibrantColor(0xFF36CFFF.toInt())
+                    // 1. Try Native System Wallpaper Colors API (API 27+)
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O_MR1) {
+                        try {
+                            val wpColors = wm.getWallpaperColors(android.app.WallpaperManager.FLAG_SYSTEM)
+                            if (wpColors != null) {
+                                val primaryInt = wpColors.primaryColor.toArgb()
+                                val secondaryInt = wpColors.secondaryColor?.toArgb() ?: primaryInt
+                                val tertiaryInt = wpColors.tertiaryColor?.toArgb() ?: secondaryInt
 
-                    val mainBgHex = String.format("#%06X", 0xFFFFFF and darkMuted)
-                    val secBgHex = String.format("#%06X", 0xFFFFFF and darkVibrant)
-                    val violetHex = String.format("#%06X", 0xFFFFFF and vibrant)
-                    val cyanHex = String.format("#%06X", 0xFFFFFF and lightVibrant)
+                                val mainBgHex = String.format("#%06X", 0xFFFFFF and adjustColorBrightness(primaryInt, 0.10f))
+                                val secBgHex = String.format("#%06X", 0xFFFFFF and adjustColorBrightness(primaryInt, 0.20f))
+                                val violetHex = String.format("#%06X", 0xFFFFFF and secondaryInt)
+                                val cyanHex = String.format("#%06X", 0xFFFFFF and tertiaryInt)
 
-                    updateColors(
-                        mainBg = mainBgHex,
-                        secBg = secBgHex,
-                        glass = "#171B35",
-                        violet = violetHex,
-                        blue = "#287BFF",
-                        cyan = cyanHex
-                    )
+                                updateColors(
+                                    mainBg = mainBgHex,
+                                    secBg = secBgHex,
+                                    glass = "#171B35",
+                                    violet = violetHex,
+                                    blue = "#287BFF",
+                                    cyan = cyanHex
+                                )
+                                extractedNative = true
+                            }
+                        } catch (e: Exception) {
+                            extractedNative = false
+                        }
+                    }
+
+                    if (extractedNative) return@withContext
+
+                    // 2. Fallback to bitmap Palette extraction
+                    var loadedBmp: android.graphics.Bitmap? = null
+                    try {
+                        wm.getWallpaperFile(android.app.WallpaperManager.FLAG_SYSTEM)?.use { pfd ->
+                            val options = BitmapFactory.Options().apply { inSampleSize = 4 }
+                            loadedBmp = BitmapFactory.decodeFileDescriptor(pfd.fileDescriptor, null, options)
+                        }
+                    } catch (e: Exception) {
+                        loadedBmp = null
+                    }
+
+                    if (loadedBmp == null) {
+                        val drawable = try {
+                            wm.drawable ?: wm.peekDrawable() ?: wm.fastDrawable
+                        } catch (e: Exception) {
+                            try { wm.peekDrawable() ?: wm.fastDrawable } catch (e2: Exception) { null }
+                        }
+                        if (drawable is android.graphics.drawable.BitmapDrawable) {
+                            loadedBmp = drawable.bitmap
+                        } else if (drawable != null) {
+                            loadedBmp = drawable.toBitmap(config = android.graphics.Bitmap.Config.ARGB_8888)
+                        }
+                    }
+
+                    if (loadedBmp != null) {
+                        extractColorsFromBitmap(loadedBmp!!)
+                    }
+                } else {
+                    val uri = Uri.parse(uriString)
+                    val options = BitmapFactory.Options().apply { inSampleSize = 4 }
+                    val bitmap = context.contentResolver.openInputStream(uri)?.use { stream ->
+                        BitmapFactory.decodeStream(stream, null, options)
+                    }
+                    if (bitmap != null) {
+                        extractColorsFromBitmap(bitmap)
+                    }
                 }
             } catch (e: Exception) {
                 // Fail gracefully
             }
         }
+    }
+
+    private suspend fun extractColorsFromBitmap(bitmap: android.graphics.Bitmap) {
+        val palette = Palette.from(bitmap).generate()
+
+        val vibrant = palette.getVibrantColor(palette.getDominantColor(0xFF842BFF.toInt()))
+        val darkVibrant = palette.getDarkVibrantColor(palette.getMutedColor(0xFF10152B.toInt()))
+        val darkMuted = palette.getDarkMutedColor(palette.getDominantColor(0xFF050713.toInt()))
+        val lightVibrant = palette.getLightVibrantColor(palette.getLightMutedColor(0xFF36CFFF.toInt()))
+
+        val mainBgHex = String.format("#%06X", 0xFFFFFF and darkMuted)
+        val secBgHex = String.format("#%06X", 0xFFFFFF and darkVibrant)
+        val violetHex = String.format("#%06X", 0xFFFFFF and vibrant)
+        val cyanHex = String.format("#%06X", 0xFFFFFF and lightVibrant)
+
+        updateColors(
+            mainBg = mainBgHex,
+            secBg = secBgHex,
+            glass = "#171B35",
+            violet = violetHex,
+            blue = "#287BFF",
+            cyan = cyanHex
+        )
+    }
+
+    private fun adjustColorBrightness(colorInt: Int, factor: Float): Int {
+        val hsv = FloatArray(3)
+        android.graphics.Color.colorToHSV(colorInt, hsv)
+        hsv[2] = (hsv[2] * factor).coerceIn(0.05f, 0.95f)
+        if (hsv[1] < 0.1f) {
+            hsv[1] = 0.25f
+        }
+        return android.graphics.Color.HSVToColor(hsv)
     }
 
     suspend fun setFavorites(favorites: Set<String>) {

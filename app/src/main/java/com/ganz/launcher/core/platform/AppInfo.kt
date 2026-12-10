@@ -13,4 +13,9 @@ data class AppInfo(
     val isSystemApp: Boolean = false,
     val isMediaApp: Boolean = false,
     val firstInstallTime: Long = 0L
-)
+) {
+    val initialLetter: String = label.trimStart().firstOrNull()?.let { char ->
+        val upper = char.uppercaseChar()
+        if (upper in 'A'..'Z') upper.toString() else "#"
+    } ?: "#"
+}

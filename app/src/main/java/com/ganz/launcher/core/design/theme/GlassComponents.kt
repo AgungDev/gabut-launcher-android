@@ -1,7 +1,10 @@
 package com.ganz.launcher.core.design.theme
 
+import android.annotation.SuppressLint
+import android.app.WallpaperManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -41,11 +44,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.graphics.drawable.toBitmap
 import com.ganz.launcher.R
 import kotlin.math.roundToInt
 
 val LocalBlurredWallpaper = staticCompositionLocalOf<ImageBitmap?> { null }
 
+@SuppressLint("MissingPermission")
 @Composable
 fun FuturisticBackground(
     wallpaperUri: String = "",
@@ -56,7 +61,67 @@ fun FuturisticBackground(
     val colors = LocalCustomColors.current
 
     val rawWallpaperBitmap = remember(wallpaperUri) {
-        if (wallpaperUri.isNotBlank()) {
+        if (wallpaperUri.equals("system", ignoreCase = true)) {
+            try {
+                val wm = WallpaperManager.getInstance(context)
+                var loadedBmp: Bitmap? = null
+
+                // 1. Try system wallpaper file descriptor (API 24+)
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+                    try {
+                        wm.getWallpaperFile(WallpaperManager.FLAG_SYSTEM)?.use { pfd ->
+                            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            BitmapFactory.decodeFileDescriptor(pfd.fileDescriptor, null, options)
+                            if (options.outWidth > 0 && options.outHeight > 0) {
+                                var sampleSize = 1
+                                val maxDim = 1280
+                                while (options.outWidth / sampleSize > maxDim || options.outHeight / sampleSize > maxDim) {
+                                    sampleSize *= 2
+                                }
+                                val decodeOptions = BitmapFactory.Options().apply {
+                                    inSampleSize = sampleSize
+                                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                                }
+                                wm.getWallpaperFile(WallpaperManager.FLAG_SYSTEM)?.use { pfd2 ->
+                                    loadedBmp = BitmapFactory.decodeFileDescriptor(pfd2.fileDescriptor, null, decodeOptions)
+                                }
+                            }
+                        }
+                    } catch (e: Exception) {
+                        loadedBmp = null
+                    }
+                }
+
+                // 2. Fallback to drawable / peekDrawable / fastDrawable
+                if (loadedBmp == null) {
+                    val drawable = try {
+                        wm.drawable ?: wm.peekDrawable() ?: wm.fastDrawable
+                    } catch (e: Exception) {
+                        try { wm.peekDrawable() ?: wm.fastDrawable } catch (e2: Exception) { null }
+                    }
+                    if (drawable != null) {
+                        loadedBmp = if (drawable is BitmapDrawable) {
+                            drawable.bitmap
+                        } else {
+                            drawable.toBitmap(config = Bitmap.Config.ARGB_8888)
+                        }
+                    }
+                }
+
+                // Downsample if needed
+                if (loadedBmp != null && (loadedBmp!!.width > 1280 || loadedBmp!!.height > 1280)) {
+                    val maxDim = 1280
+                    val ratio = minOf(maxDim.toFloat() / loadedBmp!!.width, maxDim.toFloat() / loadedBmp!!.height)
+                    val w = (loadedBmp!!.width * ratio).roundToInt().coerceAtLeast(1)
+                    val h = (loadedBmp!!.height * ratio).roundToInt().coerceAtLeast(1)
+                    Bitmap.createScaledBitmap(loadedBmp!!, w, h, true)
+                } else {
+                    loadedBmp
+                }
+            } catch (e: Exception) {
+                null
+            }
+        } else if (wallpaperUri.isNotBlank()) {
             try {
                 val uri = Uri.parse(wallpaperUri)
                 val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -122,7 +187,10 @@ fun FuturisticBackground(
         Box(
             modifier = modifier
                 .fillMaxSize()
-                .background(colors.mainBackground)
+                .background(
+                    if (wallpaperUri.equals("system", ignoreCase = true)) Color.Transparent
+                    else colors.mainBackground
+                )
         ) {
             if (rawWallpaperImageBitmap != null) {
                 Image(
@@ -134,19 +202,28 @@ fun FuturisticBackground(
             }
 
             // Dark translucent overlay for contrast & depth
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                Color.Black.copy(alpha = 0.20f),
-                                Color.Black.copy(alpha = 0.08f),
-                                Color.Black.copy(alpha = 0.28f)
+            if (!wallpaperUri.equals("system", ignoreCase = true) || rawWallpaperImageBitmap != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Black.copy(alpha = 0.20f),
+                                    Color.Black.copy(alpha = 0.08f),
+                                    Color.Black.copy(alpha = 0.28f)
+                                )
                             )
                         )
-                    )
-            )
+                )
+            } else {
+                // Subtle dark overlay when native system wallpaper is rendered behind the window
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.12f))
+                )
+            }
 
             content()
         }
@@ -258,15 +335,16 @@ fun AppIconBox(
     label: String,
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(16.dp),
-    backgroundColor: Color = LocalCustomColors.current.secondaryBackground.copy(alpha = 0.85f),
+    backgroundColor: Color = Color.Unspecified,
+    colors: CustomLauncherColors = LocalCustomColors.current,
     contentPadding: Dp = 8.dp,
     fallbackFontSize: TextUnit = 20.sp
 ) {
-    val colors = LocalCustomColors.current
+    val actualBgColor = if (backgroundColor != Color.Unspecified) backgroundColor else colors.secondaryBackground.copy(alpha = 0.85f)
     Box(
         modifier = modifier
             .clip(shape)
-            .background(backgroundColor)
+            .background(actualBgColor)
             .padding(contentPadding),
         contentAlignment = Alignment.Center
     ) {

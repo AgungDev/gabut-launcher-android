@@ -68,7 +68,7 @@ object PackageManagerHelper {
                 AppInfo(
                     packageName = packageName,
                     label = label,
-                    icon = icon,
+                    icon = null,
                     iconBitmap = iconBitmap,
                     isSystemApp = isSystem,
                     isMediaApp = isMedia,
