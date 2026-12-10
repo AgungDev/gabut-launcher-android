@@ -2,7 +2,6 @@ package com.ganz.launcher.data
 
 import android.content.Context
 import android.graphics.BitmapFactory
-import android.net.Uri
 import androidx.core.graphics.drawable.toBitmap
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -238,9 +237,8 @@ class LauncherPreferencesRepository(private val context: Context) {
                         extractColorsFromBitmap(loadedBmp!!)
                     }
                 } else {
-                    val uri = Uri.parse(uriString)
                     val options = BitmapFactory.Options().apply { inSampleSize = 4 }
-                    val bitmap = context.contentResolver.openInputStream(uri)?.use { stream ->
+                    val bitmap = context.assets.open("bg.png").use { stream ->
                         BitmapFactory.decodeStream(stream, null, options)
                     }
                     if (bitmap != null) {

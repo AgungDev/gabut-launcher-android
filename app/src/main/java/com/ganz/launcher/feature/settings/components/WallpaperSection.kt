@@ -16,6 +16,8 @@ import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -33,108 +35,82 @@ fun WallpaperSection(
     themeSettings: LauncherThemeSettings,
     onSetWallpaperUri: (String) -> Unit,
     onExtractColorsFromWallpaper: (String) -> Unit,
-    onPickFromGallery: () -> Unit,
     onRemoveWallpaper: () -> Unit
 ) {
     val colors = LocalCustomColors.current
+    val isSystemWallpaper = themeSettings.wallpaperUri.equals("system", ignoreCase = true)
 
     GlassCard(
         modifier = Modifier.fillMaxWidth(),
         cornerRadius = 22.dp
     ) {
         Column(modifier = Modifier.padding(18.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Default.Wallpaper,
-                    contentDescription = "Wallpaper",
-                    tint = colors.accentCyan,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = "Manajemen Wallpaper",
-                    color = colors.textPrimary,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            val wallpaperStatusText = when {
-                themeSettings.wallpaperUri.equals("system", ignoreCase = true) -> "Wallpaper Sistem Terpasang"
-                themeSettings.wallpaperUri.isNotBlank() -> "Wallpaper Galeri Terpasang"
-                else -> "Wallpaper Default (Futuristic Wave)"
-            }
-            Text(
-                text = wallpaperStatusText,
-                color = colors.textSecondary,
-                fontSize = 12.sp
-            )
-            Spacer(modifier = Modifier.height(14.dp))
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Button(
-                    onClick = {
-                        onSetWallpaperUri("system")
-                        onExtractColorsFromWallpaper("system")
-                    },
+                Row(
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (themeSettings.wallpaperUri.equals("system", ignoreCase = true)) colors.primaryViolet else colors.glassPanel
-                    ),
-                    shape = RoundedCornerShape(14.dp),
-                    contentPadding = PaddingValues(vertical = 12.dp)
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "Wallpaper Sistem",
-                        color = colors.textPrimary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
+                    Icon(
+                        imageVector = Icons.Default.Wallpaper,
+                        contentDescription = "Wallpaper",
+                        tint = colors.accentCyan,
+                        modifier = Modifier.size(22.dp)
                     )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            text = "Wallpaper Sistem",
+                            color = colors.textPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = if (isSystemWallpaper) "Aktif (Menggunakan wallpaper sistem)" else "Nonaktif (Menggunakan wallpaper default GABUT)",
+                            color = colors.textSecondary,
+                            fontSize = 12.sp
+                        )
+                    }
                 }
+                Spacer(modifier = Modifier.width(8.dp))
+                Switch(
+                    checked = isSystemWallpaper,
+                    onCheckedChange = { isChecked ->
+                        if (isChecked) {
+                            onSetWallpaperUri("system")
+                            onExtractColorsFromWallpaper("system")
+                        } else {
+                            onRemoveWallpaper()
+                        }
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = colors.primaryViolet,
+                        uncheckedThumbColor = colors.textSecondary,
+                        uncheckedTrackColor = colors.glassPanel
+                    )
+                )
+            }
 
+            if (isSystemWallpaper) {
+                Spacer(modifier = Modifier.height(14.dp))
                 Button(
-                    onClick = onPickFromGallery,
-                    modifier = Modifier.weight(1f),
+                    onClick = { onExtractColorsFromWallpaper("system") },
+                    modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(containerColor = colors.electricBlue),
-                    shape = RoundedCornerShape(14.dp),
-                    contentPadding = PaddingValues(vertical = 12.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(vertical = 10.dp)
                 ) {
                     Text(
-                        text = "Dari Galeri",
+                        text = "Ekstrak Warna Sistem",
                         color = Color.White,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
                     )
-                }
-            }
-
-            if (themeSettings.wallpaperUri.isNotBlank()) {
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Button(
-                        onClick = { onExtractColorsFromWallpaper(themeSettings.wallpaperUri) },
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(containerColor = colors.primaryViolet),
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(vertical = 10.dp)
-                    ) {
-                        Text(text = "Ekstrak Warna", color = Color.White, fontSize = 12.sp)
-                    }
-                    Button(
-                        onClick = onRemoveWallpaper,
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(containerColor = colors.glassPanel),
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(vertical = 10.dp)
-                    ) {
-                        Text(text = "Reset Default", color = colors.textPrimary, fontSize = 12.sp)
-                    }
                 }
             }
         }

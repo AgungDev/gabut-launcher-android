@@ -6,11 +6,11 @@
 
 GABUT Launcher is an Android launcher application designed to provide users with a simple, lightweight, and customizable home screen experience.
 
-Your privacy is important to us. GABUT Launcher is designed to operate locally on your device and does not collect, transmit, or share your personal information with external servers or third parties.
+Your privacy is important to us. GABUT Launcher is designed to operate primarily locally on your device. We do not collect, sell, or share personal information with external servers or third parties for advertising or analytics purposes.
 
 ## 2. Information Collection
 
-GABUT Launcher does not collect or transmit personal information, including:
+GABUT Launcher does not collect or transmit personal information for tracking or analytics purposes, including:
 
 - Personal identification information.
 - Contact information.
@@ -23,29 +23,29 @@ The application does not use advertising SDKs, analytics services, or third-part
 
 ## 3. Permissions
 
-GABUT Launcher may request the following Android permissions to provide its functionality:
+GABUT Launcher may use the following Android permissions to provide its functionality:
 
 | Permission | Purpose |
 |---|---|
-| INTERNET | Declared for application functionality; not used to transmit personal user data. |
-| ACCESS_NETWORK_STATE | Check network connectivity status. |
-| QUERY_ALL_PACKAGES | Display installed applications in the app drawer. |
-| EXPAND_STATUS_BAR | Allow launcher interactions with the notification panel. |
+| INTERNET | Support network-related application functionality. |
+| ACCESS_NETWORK_STATE | Check the device's network connectivity status. |
+| QUERY_ALL_PACKAGES | Identify installed applications to display them in the All Apps (App Drawer) feature and allow users to launch them. |
+| EXPAND_STATUS_BAR | Allow launcher interactions with the Android notification panel. |
 | ACCESS_COARSE_LOCATION | Reserved for optional location-related functionality, if implemented. |
 | ACCESS_FINE_LOCATION | Reserved for optional location-related functionality, if implemented. |
-| READ_MEDIA_IMAGES | Access images locally for supported customization features. |
-| READ_EXTERNAL_STORAGE | Support image access on older Android versions. |
-| DEVICE_ADMIN | Optional device administrator functionality for the screen lock shortcut. |
 
-These permissions do not mean that GABUT Launcher collects or sends your personal information to external servers.
+These permissions are used to support application functionality. They do not imply that personal information is collected or transmitted to external servers.
+
+GABUT Launcher does not request broad access to the user's photo or video library.
 
 ## 4. Data Storage and Sharing
 
 GABUT Launcher does not operate its own backend server or cloud storage for user data.
 
-Application settings and other locally required information remain on your device.
+Application settings and other locally required information are stored on the user's device.
 
 We do not:
+
 - Sell personal information.
 - Share personal information with third parties.
 - Upload personal files to external servers.

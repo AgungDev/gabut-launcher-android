@@ -1,5 +1,6 @@
 package com.ganz.launcher
 
+import android.app.WallpaperManager
 import android.app.admin.DevicePolicyManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
@@ -7,7 +8,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Color as AndroidColor
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -65,6 +69,13 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var repository: LauncherRepository
     private lateinit var weatherService: WeatherService
+    private val currentScreenState = mutableIntStateOf(SCREEN_HOME)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        currentScreenState.intValue = SCREEN_HOME
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -85,7 +96,7 @@ class MainActivity : ComponentActivity() {
                 WindowInsets.navigationBars.getBottom(density).toDp()
             }
 
-            var currentScreen by remember { mutableIntStateOf(SCREEN_HOME) }
+            var currentScreen by remember { currentScreenState }
             var installedApps by remember { mutableStateOf<List<AppInfo>>(emptyList()) }
 
             val themeSettings by repository.themeSettingsFlow.collectAsState(initial = LauncherThemeSettings())
@@ -176,6 +187,57 @@ class MainActivity : ComponentActivity() {
 
                 onDispose {
                     unregisterReceiver(receiver)
+                }
+            }
+
+            DisposableEffect(themeSettings.isAutoTheme, themeSettings.wallpaperUri) {
+                val wallpaperReceiver = object : BroadcastReceiver() {
+                    override fun onReceive(context: Context?, intent: Intent?) {
+                        if (themeSettings.isAutoTheme && themeSettings.wallpaperUri.equals("system", ignoreCase = true)) {
+                            scope.launch {
+                                repository.extractAndApplyColorsFromWallpaper("system")
+                            }
+                        }
+                    }
+                }
+
+                val filter = IntentFilter(Intent.ACTION_WALLPAPER_CHANGED)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    registerReceiver(wallpaperReceiver, filter, Context.RECEIVER_EXPORTED)
+                } else {
+                    registerReceiver(wallpaperReceiver, filter)
+                }
+
+                var colorListener: WallpaperManager.OnColorsChangedListener? = null
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                    try {
+                        val wm = WallpaperManager.getInstance(applicationContext)
+                        colorListener = WallpaperManager.OnColorsChangedListener { _, which ->
+                            if ((which and WallpaperManager.FLAG_SYSTEM) != 0) {
+                                if (themeSettings.isAutoTheme && themeSettings.wallpaperUri.equals("system", ignoreCase = true)) {
+                                    scope.launch {
+                                        repository.extractAndApplyColorsFromWallpaper("system")
+                                    }
+                                }
+                            }
+                        }
+                        wm.addOnColorsChangedListener(colorListener, Handler(Looper.getMainLooper()))
+                    } catch (e: Exception) {
+                        colorListener = null
+                    }
+                }
+
+                onDispose {
+                    try {
+                        unregisterReceiver(wallpaperReceiver)
+                    } catch (e: Exception) { }
+
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 && colorListener != null) {
+                        try {
+                            val wm = WallpaperManager.getInstance(applicationContext)
+                            wm.removeOnColorsChangedListener(colorListener)
+                        } catch (e: Exception) { }
+                    }
                 }
             }
 

@@ -3,7 +3,6 @@ package com.ganz.launcher.data.repository
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.net.Uri
 import androidx.core.graphics.drawable.toBitmap
 import androidx.palette.graphics.Palette
 import com.ganz.launcher.core.design.widget.LauncherWidgetInfo
@@ -125,21 +124,27 @@ class LauncherRepositoryImpl(
     override suspend fun setAutoTheme(enabled: Boolean) {
         withContext(Dispatchers.IO) {
             val current = getOrCreateCurrentSettings()
-            database.settingsDao().saveThemeSettings(current.copy(isAutoTheme = enabled))
+            database.settingsDao().updateAutoTheme(enabled)
+            if (enabled) {
+                val uriToExtract = if (current.wallpaperUri.isNotBlank()) current.wallpaperUri else "system"
+                extractAndApplyColorsFromWallpaper(uriToExtract)
+            } else {
+                database.settingsDao().resetColorsToDefault()
+            }
         }
     }
 
     override suspend fun setWallpaperUri(uriString: String) {
         withContext(Dispatchers.IO) {
-            val current = getOrCreateCurrentSettings()
-            database.settingsDao().saveThemeSettings(current.copy(wallpaperUri = uriString))
+            getOrCreateCurrentSettings()
+            database.settingsDao().updateWallpaperUri(uriString)
         }
     }
 
     override suspend fun removeWallpaper() {
         withContext(Dispatchers.IO) {
-            val current = getOrCreateCurrentSettings()
-            database.settingsDao().saveThemeSettings(current.copy(wallpaperUri = ""))
+            getOrCreateCurrentSettings()
+            database.settingsDao().resetColorsAndWallpaperToDefault()
         }
     }
 
@@ -152,17 +157,14 @@ class LauncherRepositoryImpl(
         cyan: String
     ) {
         withContext(Dispatchers.IO) {
-            val current = getOrCreateCurrentSettings()
-            database.settingsDao().saveThemeSettings(
-                current.copy(
-                    isAutoTheme = false,
-                    mainBgHex = mainBg,
-                    secBgHex = secBg,
-                    glassPanelHex = glass,
-                    violetHex = violet,
-                    blueHex = blue,
-                    cyanHex = cyan
-                )
+            getOrCreateCurrentSettings()
+            database.settingsDao().updateColors(
+                mainBg = mainBg,
+                secBg = secBg,
+                glass = glass,
+                violet = violet,
+                blue = blue,
+                cyan = cyan
             )
         }
     }
@@ -189,7 +191,7 @@ class LauncherRepositoryImpl(
                                 val violetHex = String.format("#%06X", 0xFFFFFF and secondaryInt)
                                 val cyanHex = String.format("#%06X", 0xFFFFFF and tertiaryInt)
 
-                                updateColors(
+                                database.settingsDao().updateExtractedColors(
                                     mainBg = mainBgHex,
                                     secBg = secBgHex,
                                     glass = "#171B35",
@@ -233,9 +235,8 @@ class LauncherRepositoryImpl(
                         extractColorsFromBitmap(loadedBmp!!)
                     }
                 } else {
-                    val uri = Uri.parse(uriString)
                     val options = BitmapFactory.Options().apply { inSampleSize = 4 }
-                    val bitmap = context.contentResolver.openInputStream(uri)?.use { stream ->
+                    val bitmap = context.assets.open("bg.png").use { stream ->
                         BitmapFactory.decodeStream(stream, null, options)
                     }
                     if (bitmap != null) {
@@ -261,7 +262,7 @@ class LauncherRepositoryImpl(
         val violetHex = String.format("#%06X", 0xFFFFFF and vibrant)
         val cyanHex = String.format("#%06X", 0xFFFFFF and lightVibrant)
 
-        updateColors(
+        database.settingsDao().updateExtractedColors(
             mainBg = mainBgHex,
             secBg = secBgHex,
             glass = "#171B35",
@@ -315,12 +316,18 @@ class LauncherRepositoryImpl(
 
     override suspend fun resetThemeToDefault() {
         withContext(Dispatchers.IO) {
-            database.settingsDao().saveThemeSettings(ThemeSettingsEntity())
+            database.settingsDao().resetColorsAndWallpaperToDefault()
             database.widgetConfigDao().clearAll()
         }
     }
 
     private suspend fun getOrCreateCurrentSettings(): ThemeSettingsEntity {
-        return database.settingsDao().getThemeSettingsDirect() ?: ThemeSettingsEntity()
+        val current = database.settingsDao().getThemeSettingsDirect()
+        if (current == null) {
+            val defaultSettings = ThemeSettingsEntity()
+            database.settingsDao().saveThemeSettings(defaultSettings)
+            return defaultSettings
+        }
+        return current
     }
 }

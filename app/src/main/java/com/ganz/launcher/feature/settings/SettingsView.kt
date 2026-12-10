@@ -1,13 +1,9 @@
 package com.ganz.launcher.feature.settings
 
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,8 +18,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,7 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -58,34 +52,37 @@ fun SettingsView(
     bottomPadding: Dp = 0.dp,
     themeSettings: LauncherThemeSettings,
     onUpdateAutoTheme: (Boolean) -> Unit,
-    onUpdateColors: (String, String, String, String, String, String) -> Unit,
+    onUpdateColors: (String, String, String, String, String, String) -> Unit = { _, _, _, _, _, _ -> },
     onExtractColorsFromWallpaper: (String) -> Unit,
     onSetWallpaperUri: (String) -> Unit,
     onRemoveWallpaper: () -> Unit,
-    onResetDefaultTheme: () -> Unit,
+    onResetDefaultTheme: () -> Unit = {},
     onBack: () -> Unit
 ) {
     val colors = LocalCustomColors.current
+    val context = LocalContext.current
     val scrollState = rememberScrollState()
 
-    var mainBgHex by remember(themeSettings) { mutableStateOf(themeSettings.mainBgHex) }
-    var secBgHex by remember(themeSettings) { mutableStateOf(themeSettings.secBgHex) }
-    var glassHex by remember(themeSettings) { mutableStateOf(themeSettings.glassPanelHex) }
-    var violetHex by remember(themeSettings) { mutableStateOf(themeSettings.violetHex) }
-    var blueHex by remember(themeSettings) { mutableStateOf(themeSettings.blueHex) }
-    var cyanHex by remember(themeSettings) { mutableStateOf(themeSettings.cyanHex) }
-
-    val wallpaperLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        uri?.let {
-            val uriStr = it.toString()
-            onSetWallpaperUri(uriStr)
-            if (themeSettings.isAutoTheme) {
-                onExtractColorsFromWallpaper(uriStr)
+    val versionName = remember(context) {
+        try {
+            val packageInfo = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageInfo(context.packageName, android.content.pm.PackageManager.PackageInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(context.packageName, 0)
             }
+            packageInfo.versionName ?: "1.0.0"
+        } catch (e: Exception) {
+            "1.0.0"
         }
     }
+
+    var mainBgHex by remember(themeSettings.mainBgHex) { mutableStateOf(themeSettings.mainBgHex) }
+    var secBgHex by remember(themeSettings.secBgHex) { mutableStateOf(themeSettings.secBgHex) }
+    var glassHex by remember(themeSettings.glassPanelHex) { mutableStateOf(themeSettings.glassPanelHex) }
+    var violetHex by remember(themeSettings.violetHex) { mutableStateOf(themeSettings.violetHex) }
+    var blueHex by remember(themeSettings.blueHex) { mutableStateOf(themeSettings.blueHex) }
+    var cyanHex by remember(themeSettings.cyanHex) { mutableStateOf(themeSettings.cyanHex) }
 
     FuturisticBackground(wallpaperUri = wallpaperUri) {
         Column(
@@ -139,7 +136,6 @@ fun SettingsView(
                     themeSettings = themeSettings,
                     onSetWallpaperUri = onSetWallpaperUri,
                     onExtractColorsFromWallpaper = onExtractColorsFromWallpaper,
-                    onPickFromGallery = { wallpaperLauncher.launch("image/*") },
                     onRemoveWallpaper = onRemoveWallpaper
                 )
 
@@ -162,7 +158,7 @@ fun SettingsView(
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
-                                text = "Palet Warna Manual UI",
+                                text = "Palet Warna UI",
                                 color = colors.textPrimary,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold
@@ -174,62 +170,63 @@ fun SettingsView(
                         ColorHexRow(
                             label = "Background Utama",
                             hexValue = mainBgHex,
-                            onValueChange = { mainBgHex = it }
+                            onValueChange = {
+                                mainBgHex = it
+                                if (it.length == 7 && it.startsWith("#")) {
+                                    onUpdateColors(it, secBgHex, glassHex, violetHex, blueHex, cyanHex)
+                                }
+                            }
                         )
                         ColorHexRow(
                             label = "Background Sekunder",
                             hexValue = secBgHex,
-                            onValueChange = { secBgHex = it }
+                            onValueChange = {
+                                secBgHex = it
+                                if (it.length == 7 && it.startsWith("#")) {
+                                    onUpdateColors(mainBgHex, it, glassHex, violetHex, blueHex, cyanHex)
+                                }
+                            }
                         )
                         ColorHexRow(
                             label = "Panel Glass",
                             hexValue = glassHex,
-                            onValueChange = { glassHex = it }
+                            onValueChange = {
+                                glassHex = it
+                                if (it.length == 7 && it.startsWith("#")) {
+                                    onUpdateColors(mainBgHex, secBgHex, it, violetHex, blueHex, cyanHex)
+                                }
+                            }
                         )
                         ColorHexRow(
                             label = "Primary Violet",
                             hexValue = violetHex,
-                            onValueChange = { violetHex = it }
+                            onValueChange = {
+                                violetHex = it
+                                if (it.length == 7 && it.startsWith("#")) {
+                                    onUpdateColors(mainBgHex, secBgHex, glassHex, it, blueHex, cyanHex)
+                                }
+                            }
                         )
                         ColorHexRow(
                             label = "Electric Blue",
                             hexValue = blueHex,
-                            onValueChange = { blueHex = it }
+                            onValueChange = {
+                                blueHex = it
+                                if (it.length == 7 && it.startsWith("#")) {
+                                    onUpdateColors(mainBgHex, secBgHex, glassHex, violetHex, it, cyanHex)
+                                }
+                            }
                         )
                         ColorHexRow(
                             label = "Accent Cyan",
                             hexValue = cyanHex,
-                            onValueChange = { cyanHex = it }
+                            onValueChange = {
+                                cyanHex = it
+                                if (it.length == 7 && it.startsWith("#")) {
+                                    onUpdateColors(mainBgHex, secBgHex, glassHex, violetHex, blueHex, it)
+                                }
+                            }
                         )
-
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Button(
-                                onClick = {
-                                    onUpdateColors(mainBgHex, secBgHex, glassHex, violetHex, blueHex, cyanHex)
-                                },
-                                modifier = Modifier.weight(1f),
-                                colors = ButtonDefaults.buttonColors(containerColor = colors.primaryViolet),
-                                shape = RoundedCornerShape(12.dp),
-                                contentPadding = PaddingValues(vertical = 10.dp)
-                            ) {
-                                Text(text = "Terapkan Warna", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            }
-
-                            Button(
-                                onClick = onResetDefaultTheme,
-                                modifier = Modifier.weight(1f),
-                                colors = ButtonDefaults.buttonColors(containerColor = colors.glassPanel),
-                                shape = RoundedCornerShape(12.dp),
-                                contentPadding = PaddingValues(vertical = 10.dp)
-                            ) {
-                                Text(text = "Reset Default", color = colors.textPrimary, fontSize = 12.sp)
-                            }
-                        }
                     }
                 }
 
@@ -262,7 +259,7 @@ fun SettingsView(
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Versi 1.0.0",
+                            text = "Versi $versionName",
                             color = colors.textSecondary,
                             fontSize = 12.sp
                         )

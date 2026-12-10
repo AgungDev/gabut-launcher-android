@@ -23,8 +23,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,128 +63,109 @@ fun FuturisticBackground(
     val context = LocalContext.current
     val colors = LocalCustomColors.current
 
-    val rawWallpaperBitmap = remember(wallpaperUri) {
-        if (wallpaperUri.equals("system", ignoreCase = true)) {
-            try {
-                val wm = WallpaperManager.getInstance(context)
-                var loadedBmp: Bitmap? = null
+    val wallpaperBitmaps by produceState<Pair<ImageBitmap?, ImageBitmap?>>(
+        initialValue = null to null,
+        key1 = wallpaperUri
+    ) {
+        withContext(Dispatchers.IO) {
+            val loadedBmp: Bitmap? = if (wallpaperUri.equals("system", ignoreCase = true)) {
+                try {
+                    val wm = WallpaperManager.getInstance(context)
+                    var bmp: Bitmap? = null
 
-                // 1. Try system wallpaper file descriptor (API 24+)
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
-                    try {
-                        wm.getWallpaperFile(WallpaperManager.FLAG_SYSTEM)?.use { pfd ->
-                            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                            BitmapFactory.decodeFileDescriptor(pfd.fileDescriptor, null, options)
-                            if (options.outWidth > 0 && options.outHeight > 0) {
-                                var sampleSize = 1
-                                val maxDim = 1280
-                                while (options.outWidth / sampleSize > maxDim || options.outHeight / sampleSize > maxDim) {
-                                    sampleSize *= 2
-                                }
-                                val decodeOptions = BitmapFactory.Options().apply {
-                                    inSampleSize = sampleSize
-                                    inPreferredConfig = Bitmap.Config.ARGB_8888
-                                }
-                                wm.getWallpaperFile(WallpaperManager.FLAG_SYSTEM)?.use { pfd2 ->
-                                    loadedBmp = BitmapFactory.decodeFileDescriptor(pfd2.fileDescriptor, null, decodeOptions)
+                    // 1. Try system wallpaper file descriptor (API 24+)
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+                        try {
+                            wm.getWallpaperFile(WallpaperManager.FLAG_SYSTEM)?.use { pfd ->
+                                val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                BitmapFactory.decodeFileDescriptor(pfd.fileDescriptor, null, options)
+                                if (options.outWidth > 0 && options.outHeight > 0) {
+                                    var sampleSize = 1
+                                    val maxDim = 1080
+                                    while (options.outWidth / sampleSize > maxDim || options.outHeight / sampleSize > maxDim) {
+                                        sampleSize *= 2
+                                    }
+                                    val decodeOptions = BitmapFactory.Options().apply {
+                                        inSampleSize = sampleSize
+                                        inPreferredConfig = Bitmap.Config.ARGB_8888
+                                    }
+                                    wm.getWallpaperFile(WallpaperManager.FLAG_SYSTEM)?.use { pfd2 ->
+                                        bmp = BitmapFactory.decodeFileDescriptor(pfd2.fileDescriptor, null, decodeOptions)
+                                    }
                                 }
                             }
-                        }
-                    } catch (e: Exception) {
-                        loadedBmp = null
-                    }
-                }
-
-                // 2. Fallback to drawable / peekDrawable / fastDrawable
-                if (loadedBmp == null) {
-                    val drawable = try {
-                        wm.drawable ?: wm.peekDrawable() ?: wm.fastDrawable
-                    } catch (e: Exception) {
-                        try { wm.peekDrawable() ?: wm.fastDrawable } catch (e2: Exception) { null }
-                    }
-                    if (drawable != null) {
-                        loadedBmp = if (drawable is BitmapDrawable) {
-                            drawable.bitmap
-                        } else {
-                            drawable.toBitmap(config = Bitmap.Config.ARGB_8888)
+                        } catch (e: Exception) {
+                            bmp = null
                         }
                     }
-                }
 
-                // Downsample if needed
-                if (loadedBmp != null && (loadedBmp!!.width > 1280 || loadedBmp!!.height > 1280)) {
-                    val maxDim = 1280
-                    val ratio = minOf(maxDim.toFloat() / loadedBmp!!.width, maxDim.toFloat() / loadedBmp!!.height)
-                    val w = (loadedBmp!!.width * ratio).roundToInt().coerceAtLeast(1)
-                    val h = (loadedBmp!!.height * ratio).roundToInt().coerceAtLeast(1)
-                    Bitmap.createScaledBitmap(loadedBmp!!, w, h, true)
-                } else {
-                    loadedBmp
+                    // 2. Fallback to drawable / peekDrawable / fastDrawable
+                    if (bmp == null) {
+                        val drawable = try {
+                            wm.drawable ?: wm.peekDrawable() ?: wm.fastDrawable
+                        } catch (e: Exception) {
+                            try { wm.peekDrawable() ?: wm.fastDrawable } catch (e2: Exception) { null }
+                        }
+                        if (drawable != null) {
+                            bmp = if (drawable is BitmapDrawable) {
+                                drawable.bitmap
+                            } else {
+                                drawable.toBitmap(config = Bitmap.Config.ARGB_8888)
+                            }
+                        }
+                    }
+
+                    // Downsample if needed
+                    val currBmp = bmp
+                    if (currBmp != null && (currBmp.width > 1080 || currBmp.height > 1080)) {
+                        val maxDim = 1080
+                        val ratio = minOf(maxDim.toFloat() / currBmp.width, maxDim.toFloat() / currBmp.height)
+                        val w = (currBmp.width * ratio).roundToInt().coerceAtLeast(1)
+                        val h = (currBmp.height * ratio).roundToInt().coerceAtLeast(1)
+                        Bitmap.createScaledBitmap(currBmp, w, h, true)
+                    } else {
+                        currBmp
+                    }
+                } catch (e: Exception) {
+                    null
                 }
-            } catch (e: Exception) {
-                null
+            } else {
+                try {
+                    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    context.assets.open("bg.png").use { stream ->
+                        BitmapFactory.decodeStream(stream, null, options)
+                    }
+                    var sampleSize = 1
+                    val maxDim = 1080
+                    while (options.outWidth / sampleSize > maxDim || options.outHeight / sampleSize > maxDim) {
+                        sampleSize *= 2
+                    }
+                    val decodeOptions = BitmapFactory.Options().apply {
+                        inSampleSize = sampleSize
+                        inPreferredConfig = Bitmap.Config.ARGB_8888
+                    }
+                    context.assets.open("bg.png").use { stream ->
+                        BitmapFactory.decodeStream(stream, null, decodeOptions)
+                    }
+                } catch (e: Exception) {
+                    null
+                }
             }
-        } else if (wallpaperUri.isNotBlank()) {
-            try {
-                val uri = Uri.parse(wallpaperUri)
-                val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                context.contentResolver.openInputStream(uri)?.use { stream ->
-                    BitmapFactory.decodeStream(stream, null, options)
+
+            val rawImageBmp = loadedBmp?.asImageBitmap()
+            val blurredImageBmp = loadedBmp?.let {
+                try {
+                    fastBlur(it, scale = 0.20f, radius = 18)?.asImageBitmap()
+                } catch (e: Exception) {
+                    null
                 }
-                var sampleSize = 1
-                val maxDim = 1280
-                while (options.outWidth / sampleSize > maxDim || options.outHeight / sampleSize > maxDim) {
-                    sampleSize *= 2
-                }
-                val decodeOptions = BitmapFactory.Options().apply {
-                    inSampleSize = sampleSize
-                    inPreferredConfig = Bitmap.Config.ARGB_8888
-                }
-                context.contentResolver.openInputStream(uri)?.use { stream ->
-                    BitmapFactory.decodeStream(stream, null, decodeOptions)
-                }
-            } catch (e: Exception) {
-                null
             }
-        } else {
-            try {
-                val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                context.assets.open("bg.png").use { stream ->
-                    BitmapFactory.decodeStream(stream, null, options)
-                }
-                var sampleSize = 1
-                val maxDim = 1080
-                while (options.outWidth / sampleSize > maxDim || options.outHeight / sampleSize > maxDim) {
-                    sampleSize *= 2
-                }
-                val decodeOptions = BitmapFactory.Options().apply {
-                    inSampleSize = sampleSize
-                    inPreferredConfig = Bitmap.Config.ARGB_8888
-                }
-                context.assets.open("bg.png").use { stream ->
-                    BitmapFactory.decodeStream(stream, null, decodeOptions)
-                }
-            } catch (e: Exception) {
-                null
-            }
+
+            value = rawImageBmp to blurredImageBmp
         }
     }
 
-    val blurredWallpaperBitmap = remember(rawWallpaperBitmap) {
-        if (rawWallpaperBitmap != null) {
-            try {
-                fastBlur(rawWallpaperBitmap, scale = 0.25f, radius = 22)?.asImageBitmap()
-            } catch (e: Exception) {
-                null
-            }
-        } else {
-            null
-        }
-    }
-
-    val rawWallpaperImageBitmap = remember(rawWallpaperBitmap) {
-        rawWallpaperBitmap?.asImageBitmap()
-    }
+    val (rawWallpaperImageBitmap, blurredWallpaperBitmap) = wallpaperBitmaps
 
     CompositionLocalProvider(LocalBlurredWallpaper provides blurredWallpaperBitmap) {
         Box(
