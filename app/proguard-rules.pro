@@ -1,15 +1,17 @@
-# GABUT Launcher ProGuard / R8 Precise Optimization Rules
+# GABUT Launcher ProGuard / R8 Rules
 
-# Preserve Device Policy Admin Receiver registered in Manifest and invoked via reflection
--keep class com.ganz.launcher.core.platform.LauncherAdminReceiver { *; }
+# Preserve all launcher classes, activities, components, and DI
+-keep class com.ganz.launcher.** { *; }
+-keep interface com.ganz.launcher.** { *; }
 
-# Preserve DataStore preference models & Enum types used in serialization
--keepclassmembers class com.ganz.launcher.data.LauncherThemeSettings { *; }
--keepclassmembers class com.ganz.launcher.core.design.widget.LauncherWidgetInfo { *; }
--keepclassmembers class com.ganz.launcher.core.platform.AppInfo { *; }
--keepclassmembers enum com.ganz.launcher.core.design.widget.WidgetType { *; }
--keepclassmembers enum com.ganz.launcher.core.design.widget.WidgetSize { *; }
--keepclassmembers enum com.ganz.launcher.feature.appdrawer.AppCategory { *; }
+# Keep explicit entry points and Android components
+-keep public class com.ganz.launcher.MainActivity { *; }
+-keep public class com.ganz.launcher.GabutApplication { *; }
+-keep public class com.ganz.launcher.core.platform.LauncherAdminReceiver { *; }
+
+# Preserve Room Database, Entities, and Generated DAOs
+-keep class * extends androidx.room.RoomDatabase { *; }
+-dontwarn androidx.room.paging.**
 
 # Optimizations for Jetpack Compose & Kotlin Coroutines
 -dontwarn androidx.compose.**

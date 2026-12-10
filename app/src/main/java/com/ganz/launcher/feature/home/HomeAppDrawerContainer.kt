@@ -116,26 +116,41 @@ fun HomeAppDrawerContainer(
         }
     }
 
+    LaunchedEffect(drawerProgress.isRunning, drawerProgress.value) {
+        if (!drawerProgress.isRunning) {
+            val current = drawerProgress.value
+            if (current in 0.005f..0.995f) {
+                val target = if (current > 0.5f) 1f else 0f
+                drawerProgress.animateTo(
+                    targetValue = target,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioLowBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                )
+                onAppDrawerStateChanged(target > 0.5f)
+            }
+        }
+    }
+
     fun handleDragEnd(flingVelocityY: Float = 0f) {
         val now = System.currentTimeMillis()
         val dt = if (lastDragTimestamp > 0L) (now - lastDragTimestamp) / 1000f else 1f
 
         val effectiveVelocity = when {
-            abs(flingVelocityY) > 10f -> flingVelocityY
+            abs(flingVelocityY) > 100f -> flingVelocityY
             dt > 0.15f -> 0f // Touch paused before release -> zero velocity
             else -> trackedVelocityY
         }
 
         val current = drawerProgress.value
-        if (effectiveVelocity < -300f || (effectiveVelocity <= 0f && current > 0.22f)) {
-            // Dragged/Flung upward -> Smoothly animate to App Drawer (1f)
-            animateToTarget(1f)
-        } else if (effectiveVelocity > 300f || (effectiveVelocity >= 0f && current < 0.78f)) {
-            // Dragged/Flung downward -> Smoothly animate to Home Screen (0f)
-            animateToTarget(0f)
-        } else {
-            animateToTarget(if (current > 0.5f) 1f else 0f)
+        val target = when {
+            effectiveVelocity < -350f -> 1f
+            effectiveVelocity > 350f -> 0f
+            else -> if (current > 0.5f) 1f else 0f
         }
+
+        animateToTarget(target)
         resetVelocityTracking()
     }
 

@@ -1,11 +1,5 @@
 package com.ganz.launcher.feature.lockscreen
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -19,37 +13,28 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryFull
-import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.SignalCellular4Bar
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ganz.launcher.core.design.theme.FuturisticBackground
 import com.ganz.launcher.core.design.theme.LocalCustomColors
 import com.ganz.launcher.core.design.theme.rememberClockState
+import com.ganz.launcher.feature.lockscreen.components.LockClockWidget
+import com.ganz.launcher.feature.lockscreen.components.LockUnlockSwipe
 import java.util.Calendar
 
 @Composable
@@ -73,18 +58,6 @@ fun LockScreenView(
         else -> "Selamat Malam"
     }
 
-    // Fingerprint pulse animation
-    val infiniteTransition = rememberInfiniteTransition(label = "pulse")
-    val ringScale by infiniteTransition.animateFloat(
-        initialValue = 0.85f,
-        targetValue = 1.15f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "ring_scale"
-    )
-
     FuturisticBackground(wallpaperUri = wallpaperUri) {
         Box(
             modifier = Modifier
@@ -104,7 +77,6 @@ fun LockScreenView(
                     .padding(top = topPadding),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Top Status Bar
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -154,7 +126,6 @@ fun LockScreenView(
 
                 Spacer(modifier = Modifier.height(36.dp))
 
-                // Lock Icon
                 Icon(
                     imageVector = Icons.Default.Lock,
                     contentDescription = "Lock",
@@ -164,33 +135,14 @@ fun LockScreenView(
 
                 Spacer(modifier = Modifier.height(36.dp))
 
-                // Digital Clock
-                val clockAnnotated = buildAnnotatedString {
-                    withStyle(style = SpanStyle(color = colors.textPrimary)) {
-                        append(hourString)
-                    }
-                    withStyle(style = SpanStyle(color = colors.primaryViolet)) {
-                        append(":$minuteString")
-                    }
-                }
-                Text(
-                    text = clockAnnotated,
-                    fontSize = 72.sp,
-                    fontWeight = FontWeight.Normal,
-                    letterSpacing = (-1).sp
-                )
-
-                // Date
-                Text(
-                    text = dateString,
-                    color = colors.textPrimary.copy(alpha = 0.9f),
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Medium
+                LockClockWidget(
+                    hourString = hourString,
+                    minuteString = minuteString,
+                    dateString = dateString
                 )
 
                 Spacer(modifier = Modifier.height(64.dp))
 
-                // Greeting Block with Vertical Line
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -223,49 +175,7 @@ fun LockScreenView(
 
                 Spacer(modifier = Modifier.weight(1f))
 
-                // Fingerprint scanner area (~80% height)
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.padding(bottom = 16.dp)
-                ) {
-                    // Outer glow ring
-                    Box(
-                        modifier = Modifier
-                            .size((76 * ringScale).dp)
-                            .clip(CircleShape)
-                            .background(colors.primaryViolet.copy(alpha = 0.2f))
-                    )
-                    // Inner ring
-                    Box(
-                        modifier = Modifier
-                            .size(60.dp)
-                            .clip(CircleShape)
-                            .background(colors.glassPanel.copy(alpha = 0.7f))
-                    )
-                    // Icon
-                    Icon(
-                        imageVector = Icons.Default.Fingerprint,
-                        contentDescription = "Fingerprint",
-                        tint = colors.textPrimary,
-                        modifier = Modifier.size(36.dp)
-                    )
-                }
-
-                Text(
-                    text = "Geser untuk membuka",
-                    color = colors.textSecondary,
-                    fontSize = 14.sp,
-                    modifier = Modifier.padding(bottom = 24.dp)
-                )
-
-                // Home gesture bar indicator
-                Box(
-                    modifier = Modifier
-                        .width(134.dp)
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(Color.White.copy(alpha = 0.6f))
-                )
+                LockUnlockSwipe()
             }
         }
     }

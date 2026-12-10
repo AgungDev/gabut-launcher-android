@@ -1,0 +1,326 @@
+package com.ganz.launcher.data.repository
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.core.graphics.drawable.toBitmap
+import androidx.palette.graphics.Palette
+import com.ganz.launcher.core.design.widget.LauncherWidgetInfo
+import com.ganz.launcher.core.design.widget.WidgetSize
+import com.ganz.launcher.core.design.widget.WidgetType
+import com.ganz.launcher.data.LauncherThemeSettings
+import com.ganz.launcher.data.db.LauncherDatabase
+import com.ganz.launcher.data.db.entity.DockAppEntity
+import com.ganz.launcher.data.db.entity.FavoriteAppEntity
+import com.ganz.launcher.data.db.entity.RecentAppEntity
+import com.ganz.launcher.data.db.entity.ThemeSettingsEntity
+import com.ganz.launcher.data.db.entity.WidgetConfigEntity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+
+class LauncherRepositoryImpl(
+    private val context: Context,
+    private val database: LauncherDatabase
+) : LauncherRepository {
+
+    private val defaultWidgets = listOf(
+        LauncherWidgetInfo("w1", WidgetType.CLOCK_DATE, WidgetSize.MEDIUM, 1),
+        LauncherWidgetInfo("w2", WidgetType.WEATHER, WidgetSize.SMALL, 1),
+        LauncherWidgetInfo("w3", WidgetType.SEARCH_BAR, WidgetSize.FULL, 1),
+        LauncherWidgetInfo("w4", WidgetType.FAVORITES, WidgetSize.MEDIUM, 1),
+        LauncherWidgetInfo("w5", WidgetType.SHORTCUTS, WidgetSize.SMALL, 1),
+        LauncherWidgetInfo("w6", WidgetType.RECENTS, WidgetSize.FULL, 1),
+        LauncherWidgetInfo("w7", WidgetType.PERFORMANCE, WidgetSize.FULL, 0),
+        LauncherWidgetInfo("w8", WidgetType.FAVORITES, WidgetSize.FULL, 2)
+    )
+
+    override val themeSettingsFlow: Flow<LauncherThemeSettings> =
+        database.settingsDao().getThemeSettings().map { entity ->
+            val e = entity ?: ThemeSettingsEntity()
+            LauncherThemeSettings(
+                isAutoTheme = e.isAutoTheme,
+                mainBgHex = e.mainBgHex,
+                secBgHex = e.secBgHex,
+                glassPanelHex = e.glassPanelHex,
+                violetHex = e.violetHex,
+                blueHex = e.blueHex,
+                cyanHex = e.cyanHex,
+                wallpaperUri = e.wallpaperUri
+            )
+        }
+
+    override val favoritesFlow: Flow<Set<String>> =
+        database.favoriteAppDao().getFavoriteApps().map { list ->
+            if (list.isEmpty()) {
+                setOf(
+                    "com.google.android.youtube",
+                    "com.whatsapp",
+                    "com.android.chrome",
+                    "com.android.vending"
+                )
+            } else {
+                list.map { it.packageName }.toSet()
+            }
+        }
+
+    override val recentsFlow: Flow<List<String>> =
+        database.recentAppDao().getRecentApps().map { list ->
+            list.map { it.packageName }
+        }
+
+    override val dockFlow: Flow<List<String>> =
+        database.dockAppDao().getDockApps().map { list ->
+            if (list.isEmpty()) {
+                listOf(
+                    "com.android.dialer",
+                    "com.android.mms",
+                    "app_drawer_action",
+                    "com.android.camera",
+                    "com.android.settings"
+                )
+            } else {
+                list.map { it.packageName }
+            }
+        }
+
+    override val widgetsFlow: Flow<List<LauncherWidgetInfo>> =
+        database.widgetConfigDao().getWidgetConfigs().map { list ->
+            if (list.isEmpty()) {
+                defaultWidgets
+            } else {
+                list.mapNotNull { entity ->
+                    try {
+                        LauncherWidgetInfo(
+                            id = entity.widgetId,
+                            type = WidgetType.valueOf(entity.widgetType),
+                            size = WidgetSize.valueOf(entity.widgetSize),
+                            pageIndex = entity.pageIndex
+                        )
+                    } catch (e: Exception) {
+                        null
+                    }
+                }
+            }
+        }
+
+    override suspend fun saveWidgets(widgets: List<LauncherWidgetInfo>) {
+        withContext(Dispatchers.IO) {
+            val entities = widgets.mapIndexed { index, w ->
+                WidgetConfigEntity(
+                    widgetId = w.id,
+                    widgetType = w.type.name,
+                    widgetSize = w.size.name,
+                    pageIndex = w.pageIndex,
+                    displayOrder = index
+                )
+            }
+            database.widgetConfigDao().clearAll()
+            database.widgetConfigDao().saveWidgetConfigs(entities)
+        }
+    }
+
+    override suspend fun setAutoTheme(enabled: Boolean) {
+        withContext(Dispatchers.IO) {
+            val current = getOrCreateCurrentSettings()
+            database.settingsDao().saveThemeSettings(current.copy(isAutoTheme = enabled))
+        }
+    }
+
+    override suspend fun setWallpaperUri(uriString: String) {
+        withContext(Dispatchers.IO) {
+            val current = getOrCreateCurrentSettings()
+            database.settingsDao().saveThemeSettings(current.copy(wallpaperUri = uriString))
+        }
+    }
+
+    override suspend fun removeWallpaper() {
+        withContext(Dispatchers.IO) {
+            val current = getOrCreateCurrentSettings()
+            database.settingsDao().saveThemeSettings(current.copy(wallpaperUri = ""))
+        }
+    }
+
+    override suspend fun updateColors(
+        mainBg: String,
+        secBg: String,
+        glass: String,
+        violet: String,
+        blue: String,
+        cyan: String
+    ) {
+        withContext(Dispatchers.IO) {
+            val current = getOrCreateCurrentSettings()
+            database.settingsDao().saveThemeSettings(
+                current.copy(
+                    isAutoTheme = false,
+                    mainBgHex = mainBg,
+                    secBgHex = secBg,
+                    glassPanelHex = glass,
+                    violetHex = violet,
+                    blueHex = blue,
+                    cyanHex = cyan
+                )
+            )
+        }
+    }
+
+    @android.annotation.SuppressLint("MissingPermission")
+    override suspend fun extractAndApplyColorsFromWallpaper(uriString: String) {
+        if (uriString.isBlank()) return
+        withContext(Dispatchers.IO) {
+            try {
+                if (uriString.equals("system", ignoreCase = true)) {
+                    val wm = android.app.WallpaperManager.getInstance(context)
+                    var extractedNative = false
+
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O_MR1) {
+                        try {
+                            val wpColors = wm.getWallpaperColors(android.app.WallpaperManager.FLAG_SYSTEM)
+                            if (wpColors != null) {
+                                val primaryInt = wpColors.primaryColor.toArgb()
+                                val secondaryInt = wpColors.secondaryColor?.toArgb() ?: primaryInt
+                                val tertiaryInt = wpColors.tertiaryColor?.toArgb() ?: secondaryInt
+
+                                val mainBgHex = String.format("#%06X", 0xFFFFFF and adjustColorBrightness(primaryInt, 0.10f))
+                                val secBgHex = String.format("#%06X", 0xFFFFFF and adjustColorBrightness(primaryInt, 0.20f))
+                                val violetHex = String.format("#%06X", 0xFFFFFF and secondaryInt)
+                                val cyanHex = String.format("#%06X", 0xFFFFFF and tertiaryInt)
+
+                                updateColors(
+                                    mainBg = mainBgHex,
+                                    secBg = secBgHex,
+                                    glass = "#171B35",
+                                    violet = violetHex,
+                                    blue = "#287BFF",
+                                    cyan = cyanHex
+                                )
+                                extractedNative = true
+                            }
+                        } catch (e: Exception) {
+                            extractedNative = false
+                        }
+                    }
+
+                    if (extractedNative) return@withContext
+
+                    var loadedBmp: Bitmap? = null
+                    try {
+                        wm.getWallpaperFile(android.app.WallpaperManager.FLAG_SYSTEM)?.use { pfd ->
+                            val options = BitmapFactory.Options().apply { inSampleSize = 4 }
+                            loadedBmp = BitmapFactory.decodeFileDescriptor(pfd.fileDescriptor, null, options)
+                        }
+                    } catch (e: Exception) {
+                        loadedBmp = null
+                    }
+
+                    if (loadedBmp == null) {
+                        val drawable = try {
+                            wm.drawable ?: wm.peekDrawable() ?: wm.fastDrawable
+                        } catch (e: Exception) {
+                            try { wm.peekDrawable() ?: wm.fastDrawable } catch (e2: Exception) { null }
+                        }
+                        if (drawable is android.graphics.drawable.BitmapDrawable) {
+                            loadedBmp = drawable.bitmap
+                        } else if (drawable != null) {
+                            loadedBmp = drawable.toBitmap(config = Bitmap.Config.ARGB_8888)
+                        }
+                    }
+
+                    if (loadedBmp != null) {
+                        extractColorsFromBitmap(loadedBmp!!)
+                    }
+                } else {
+                    val uri = Uri.parse(uriString)
+                    val options = BitmapFactory.Options().apply { inSampleSize = 4 }
+                    val bitmap = context.contentResolver.openInputStream(uri)?.use { stream ->
+                        BitmapFactory.decodeStream(stream, null, options)
+                    }
+                    if (bitmap != null) {
+                        extractColorsFromBitmap(bitmap)
+                    }
+                }
+            } catch (e: Exception) {
+                // Fail gracefully
+            }
+        }
+    }
+
+    private suspend fun extractColorsFromBitmap(bitmap: Bitmap) {
+        val palette = Palette.from(bitmap).generate()
+
+        val vibrant = palette.getVibrantColor(palette.getDominantColor(0xFF842BFF.toInt()))
+        val darkVibrant = palette.getDarkVibrantColor(palette.getMutedColor(0xFF10152B.toInt()))
+        val darkMuted = palette.getDarkMutedColor(palette.getDominantColor(0xFF050713.toInt()))
+        val lightVibrant = palette.getLightVibrantColor(palette.getLightMutedColor(0xFF36CFFF.toInt()))
+
+        val mainBgHex = String.format("#%06X", 0xFFFFFF and darkMuted)
+        val secBgHex = String.format("#%06X", 0xFFFFFF and darkVibrant)
+        val violetHex = String.format("#%06X", 0xFFFFFF and vibrant)
+        val cyanHex = String.format("#%06X", 0xFFFFFF and lightVibrant)
+
+        updateColors(
+            mainBg = mainBgHex,
+            secBg = secBgHex,
+            glass = "#171B35",
+            violet = violetHex,
+            blue = "#287BFF",
+            cyan = cyanHex
+        )
+    }
+
+    private fun adjustColorBrightness(colorInt: Int, factor: Float): Int {
+        val hsv = FloatArray(3)
+        android.graphics.Color.colorToHSV(colorInt, hsv)
+        hsv[2] = (hsv[2] * factor).coerceIn(0.05f, 0.95f)
+        if (hsv[1] < 0.1f) {
+            hsv[1] = 0.25f
+        }
+        return android.graphics.Color.HSVToColor(hsv)
+    }
+
+    override suspend fun setFavorites(favorites: Set<String>) {
+        withContext(Dispatchers.IO) {
+            val entities = favorites.mapIndexed { index, pkg -> FavoriteAppEntity(pkg, index) }
+            database.favoriteAppDao().clearAll()
+            database.favoriteAppDao().saveAllFavorites(entities)
+        }
+    }
+
+    override suspend fun addFavorite(packageName: String) {
+        withContext(Dispatchers.IO) {
+            database.favoriteAppDao().addFavorite(FavoriteAppEntity(packageName))
+        }
+    }
+
+    override suspend fun removeFavorite(packageName: String) {
+        withContext(Dispatchers.IO) {
+            database.favoriteAppDao().removeFavorite(packageName)
+        }
+    }
+
+    override suspend fun addRecentApp(packageName: String) {
+        if (packageName == "app_drawer_action" || packageName.contains("launcher")) return
+        withContext(Dispatchers.IO) {
+            database.recentAppDao().insertRecent(
+                RecentAppEntity(
+                    packageName = packageName,
+                    lastLaunchedTimestamp = System.currentTimeMillis()
+                )
+            )
+        }
+    }
+
+    override suspend fun resetThemeToDefault() {
+        withContext(Dispatchers.IO) {
+            database.settingsDao().saveThemeSettings(ThemeSettingsEntity())
+            database.widgetConfigDao().clearAll()
+        }
+    }
+
+    private suspend fun getOrCreateCurrentSettings(): ThemeSettingsEntity {
+        return database.settingsDao().getThemeSettingsDirect() ?: ThemeSettingsEntity()
+    }
+}

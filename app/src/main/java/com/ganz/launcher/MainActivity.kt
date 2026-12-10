@@ -44,8 +44,8 @@ import com.ganz.launcher.core.design.theme.parseColorSafely
 import com.ganz.launcher.core.platform.AppInfo
 import com.ganz.launcher.core.platform.LauncherAdminReceiver
 import com.ganz.launcher.core.platform.PackageManagerHelper
-import com.ganz.launcher.data.LauncherPreferencesRepository
 import com.ganz.launcher.data.LauncherThemeSettings
+import com.ganz.launcher.data.repository.LauncherRepository
 import com.ganz.launcher.feature.home.HomeAppDrawerContainer
 import com.ganz.launcher.feature.lockscreen.LockScreenView
 import com.ganz.launcher.feature.settings.SettingsView
@@ -63,14 +63,16 @@ class MainActivity : ComponentActivity() {
         const val SCREEN_SETTINGS = 3
     }
 
-    private lateinit var repository: LauncherPreferencesRepository
-    private val weatherService = WeatherService()
+    private lateinit var repository: LauncherRepository
+    private lateinit var weatherService: WeatherService
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        repository = LauncherPreferencesRepository(applicationContext)
+        val appContainer = com.ganz.launcher.di.AppContainerProvider.getContainer(applicationContext)
+        repository = appContainer.repository
+        weatherService = appContainer.weatherService
 
         setContent {
             val scope = rememberCoroutineScope()
@@ -89,7 +91,7 @@ class MainActivity : ComponentActivity() {
             val themeSettings by repository.themeSettingsFlow.collectAsState(initial = LauncherThemeSettings())
             val favorites by repository.favoritesFlow.collectAsState(initial = emptySet())
             val recents by repository.recentsFlow.collectAsState(initial = emptyList())
-            val widgetsList by repository.widgetsFlow.collectAsState(initial = LauncherPreferencesRepository.defaultWidgets)
+            val widgetsList by repository.widgetsFlow.collectAsState(initial = emptyList())
 
             val customColors = remember(themeSettings) {
                 CustomLauncherColors(
@@ -105,7 +107,6 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            // Determine if the theme background is dark or light
             val isDarkTheme = remember(customColors.mainBackground) {
                 val red = customColors.mainBackground.red
                 val green = customColors.mainBackground.green
@@ -114,7 +115,6 @@ class MainActivity : ComponentActivity() {
                 luminance < 0.5f
             }
 
-            // Update System Bars (Status Bar & 3-Button Navigation Bar) dynamically
             DisposableEffect(isDarkTheme) {
                 val statusBarStyle = if (isDarkTheme) {
                     SystemBarStyle.dark(AndroidColor.TRANSPARENT)
@@ -141,10 +141,9 @@ class MainActivity : ComponentActivity() {
                 onDispose { }
             }
 
-            // Load installed apps and real device weather location
             LaunchedEffect(Unit) {
                 withContext(Dispatchers.IO) {
-                    val apps = PackageManagerHelper.getInstalledApps(applicationContext)
+                    val apps = PackageManagerHelper.getInstalledApps(applicationContext, appContainer.appIconCache)
                     withContext(Dispatchers.Main) {
                         installedApps = apps
                     }
@@ -152,12 +151,11 @@ class MainActivity : ComponentActivity() {
                 weatherService.updateLocationAndWeather(applicationContext)
             }
 
-            // Register app install/uninstall receiver
             DisposableEffect(Unit) {
                 val receiver = object : BroadcastReceiver() {
                     override fun onReceive(context: Context?, intent: Intent?) {
                         scope.launch(Dispatchers.IO) {
-                            val apps = PackageManagerHelper.getInstalledApps(applicationContext)
+                            val apps = PackageManagerHelper.getInstalledApps(applicationContext, appContainer.appIconCache)
                             withContext(Dispatchers.Main) {
                                 installedApps = apps
                             }
@@ -181,7 +179,6 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // Back button navigation
             BackHandler(enabled = currentScreen != SCREEN_HOME) {
                 currentScreen = SCREEN_HOME
             }

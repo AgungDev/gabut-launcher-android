@@ -1,14 +1,9 @@
 package com.ganz.launcher.feature.settings
 
-import android.content.Intent
 import android.net.Uri
-import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,21 +17,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.ColorLens
-import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -47,10 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -60,9 +45,11 @@ import com.ganz.launcher.core.design.theme.FuturisticBackground
 import com.ganz.launcher.core.design.theme.GlassButton
 import com.ganz.launcher.core.design.theme.GlassCard
 import com.ganz.launcher.core.design.theme.LocalCustomColors
-import com.ganz.launcher.core.design.theme.parseColorSafely
-import com.ganz.launcher.core.platform.PackageManagerHelper
 import com.ganz.launcher.data.LauncherThemeSettings
+import com.ganz.launcher.feature.settings.components.ColorHexRow
+import com.ganz.launcher.feature.settings.components.LauncherAdminSection
+import com.ganz.launcher.feature.settings.components.ThemeSettingsSection
+import com.ganz.launcher.feature.settings.components.WallpaperSection
 
 @Composable
 fun SettingsView(
@@ -78,7 +65,6 @@ fun SettingsView(
     onResetDefaultTheme: () -> Unit,
     onBack: () -> Unit
 ) {
-    val context = LocalContext.current
     val colors = LocalCustomColors.current
     val scrollState = rememberScrollState()
 
@@ -108,7 +94,6 @@ fun SettingsView(
                 .padding(horizontal = 20.dp)
                 .padding(top = topPadding + 12.dp, bottom = bottomPadding + 12.dp)
         ) {
-            // Header Bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -150,162 +135,19 @@ fun SettingsView(
                     .verticalScroll(scrollState),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Section 1: Independent Wallpaper Settings
-                GlassCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 22.dp
-                ) {
-                    Column(modifier = Modifier.padding(18.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.Wallpaper,
-                                contentDescription = "Wallpaper",
-                                tint = colors.accentCyan,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = "Manajemen Wallpaper",
-                                color = colors.textPrimary,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        val wallpaperStatusText = when {
-                            themeSettings.wallpaperUri.equals("system", ignoreCase = true) -> "Wallpaper Sistem Terpasang"
-                            themeSettings.wallpaperUri.isNotBlank() -> "Wallpaper Galeri Terpasang"
-                            else -> "Wallpaper Default (Futuristic Wave)"
-                        }
-                        Text(
-                            text = wallpaperStatusText,
-                            color = colors.textSecondary,
-                            fontSize = 12.sp
-                        )
-                        Spacer(modifier = Modifier.height(14.dp))
+                WallpaperSection(
+                    themeSettings = themeSettings,
+                    onSetWallpaperUri = onSetWallpaperUri,
+                    onExtractColorsFromWallpaper = onExtractColorsFromWallpaper,
+                    onPickFromGallery = { wallpaperLauncher.launch("image/*") },
+                    onRemoveWallpaper = onRemoveWallpaper
+                )
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Button(
-                                onClick = {
-                                    onSetWallpaperUri("system")
-                                    onExtractColorsFromWallpaper("system")
-                                },
-                                modifier = Modifier.weight(1f),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (themeSettings.wallpaperUri.equals("system", ignoreCase = true)) colors.primaryViolet else colors.glassPanel
-                                ),
-                                shape = RoundedCornerShape(14.dp),
-                                contentPadding = PaddingValues(vertical = 12.dp)
-                            ) {
-                                Text(
-                                    text = "Wallpaper Sistem",
-                                    color = colors.textPrimary,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
+                ThemeSettingsSection(
+                    themeSettings = themeSettings,
+                    onUpdateAutoTheme = onUpdateAutoTheme
+                )
 
-                            Button(
-                                onClick = { wallpaperLauncher.launch("image/*") },
-                                modifier = Modifier.weight(1f),
-                                colors = ButtonDefaults.buttonColors(containerColor = colors.electricBlue),
-                                shape = RoundedCornerShape(14.dp),
-                                contentPadding = PaddingValues(vertical = 12.dp)
-                            ) {
-                                Text(
-                                    text = "Dari Galeri",
-                                    color = Color.White,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-
-                        if (themeSettings.wallpaperUri.isNotBlank()) {
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Button(
-                                    onClick = { onExtractColorsFromWallpaper(themeSettings.wallpaperUri) },
-                                    modifier = Modifier.weight(1f),
-                                    colors = ButtonDefaults.buttonColors(containerColor = colors.primaryViolet),
-                                    shape = RoundedCornerShape(12.dp),
-                                    contentPadding = PaddingValues(vertical = 10.dp)
-                                ) {
-                                    Text(text = "Ekstrak Warna", color = Color.White, fontSize = 12.sp)
-                                }
-                                Button(
-                                    onClick = onRemoveWallpaper,
-                                    modifier = Modifier.weight(1f),
-                                    colors = ButtonDefaults.buttonColors(containerColor = colors.glassPanel),
-                                    shape = RoundedCornerShape(12.dp),
-                                    contentPadding = PaddingValues(vertical = 10.dp)
-                                ) {
-                                    Text(text = "Reset Default", color = colors.textPrimary, fontSize = 12.sp)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Section 2: Visual Theme Mode Switch
-                GlassCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 22.dp
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(18.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            modifier = Modifier.weight(1f),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.ColorLens,
-                                contentDescription = "Theme Mode",
-                                tint = colors.primaryViolet,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column {
-                                Text(
-                                    text = "Ekstraksi Warna Otomatis",
-                                    color = colors.textPrimary,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = "Update warna UI otomatis dari wallpaper",
-                                    color = colors.textSecondary,
-                                    fontSize = 12.sp
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Switch(
-                            checked = themeSettings.isAutoTheme,
-                            onCheckedChange = onUpdateAutoTheme,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
-                                checkedTrackColor = colors.primaryViolet,
-                                uncheckedThumbColor = colors.textSecondary,
-                                uncheckedTrackColor = colors.glassPanel
-                            )
-                        )
-                    }
-                }
-
-                // Section 3: Color Palette Settings (Independent from Wallpaper)
                 GlassCard(
                     modifier = Modifier.fillMaxWidth(),
                     cornerRadius = 22.dp
@@ -391,49 +233,8 @@ fun SettingsView(
                     }
                 }
 
-                // Section 4: Default Launcher Setting
-                GlassCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 22.dp
-                ) {
-                    Column(modifier = Modifier.padding(18.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.Home,
-                                contentDescription = "Default Launcher",
-                                tint = colors.primaryViolet,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column {
-                                Text(
-                                    text = "Launcher Default System",
-                                    color = colors.textPrimary,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = "Atur GABUT Launcher sebagai launcher default HP",
-                                    color = colors.textSecondary,
-                                    fontSize = 12.sp
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Button(
-                            onClick = { PackageManagerHelper.openDefaultHomeSettings(context) },
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(containerColor = colors.primaryViolet),
-                            shape = RoundedCornerShape(14.dp),
-                            contentPadding = PaddingValues(vertical = 12.dp)
-                        ) {
-                            Text(text = "Buka Pengaturan Launcher Default", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
+                LauncherAdminSection()
 
-                // Section 5: About GABUT
                 GlassCard(
                     modifier = Modifier.fillMaxWidth(),
                     cornerRadius = 22.dp
@@ -477,69 +278,6 @@ fun SettingsView(
 
                 Spacer(modifier = Modifier.height(16.dp))
             }
-        }
-    }
-}
-
-@Composable
-fun ColorHexRow(
-    label: String,
-    hexValue: String,
-    onValueChange: (String) -> Unit
-) {
-    val colors = LocalCustomColors.current
-    val parsedColor = remember(hexValue) {
-        parseColorSafely(hexValue, colors.primaryViolet)
-    }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Row(
-            modifier = Modifier.weight(1f),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(24.dp)
-                    .clip(CircleShape)
-                    .background(parsedColor)
-                    .border(1.2.dp, Color.White.copy(alpha = 0.5f), CircleShape)
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(
-                text = label,
-                color = colors.textPrimary,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium
-            )
-        }
-
-        Box(
-            modifier = Modifier
-                .width(100.dp)
-                .height(34.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(colors.glassPanel.copy(alpha = 0.7f))
-                .border(1.dp, colors.glassBorder, RoundedCornerShape(8.dp))
-                .padding(horizontal = 8.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            BasicTextField(
-                value = hexValue,
-                onValueChange = onValueChange,
-                singleLine = true,
-                textStyle = TextStyle(
-                    color = colors.textPrimary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold
-                ),
-                cursorBrush = SolidColor(colors.primaryViolet)
-            )
         }
     }
 }

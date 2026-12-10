@@ -16,7 +16,7 @@ object PackageManagerHelper {
 
     private const val TAG = "PackageManagerHelper"
 
-    fun getInstalledApps(context: Context): List<AppInfo> {
+    fun getInstalledApps(context: Context, iconCache: AppIconCache? = null): List<AppInfo> {
         val pm = context.packageManager
         val intent = Intent(Intent.ACTION_MAIN, null).apply {
             addCategory(Intent.CATEGORY_LAUNCHER)
@@ -38,16 +38,26 @@ object PackageManagerHelper {
             seenPackages.add(packageName)
 
             val label = ri.loadLabel(pm).toString()
-            val icon = try {
-                ri.loadIcon(pm)
-            } catch (e: Exception) {
-                pm.defaultActivityIcon
-            }
 
-            val iconBitmap = try {
-                icon.toBitmap(width = 96, height = 96, config = android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
-            } catch (e: Exception) {
-                null
+            val iconBitmap = if (iconCache != null) {
+                iconCache.getOrLoadIcon(context, packageName) {
+                    try {
+                        ri.loadIcon(pm)
+                    } catch (e: Exception) {
+                        pm.defaultActivityIcon
+                    }
+                }
+            } else {
+                val icon = try {
+                    ri.loadIcon(pm)
+                } catch (e: Exception) {
+                    pm.defaultActivityIcon
+                }
+                try {
+                    icon.toBitmap(width = 96, height = 96, config = android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
+                } catch (e: Exception) {
+                    null
+                }
             }
 
             val appInfo = ri.activityInfo.applicationInfo
