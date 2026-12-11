@@ -27,16 +27,22 @@ GABUT Launcher may use the following Android permissions to provide its function
 
 | Permission | Purpose |
 |---|---|
-| INTERNET | Support network-related application functionality. |
+| INTERNET | Support network-related application functionality, including weather information. |
 | ACCESS_NETWORK_STATE | Check the device's network connectivity status. |
 | QUERY_ALL_PACKAGES | Identify installed applications to display them in the All Apps (App Drawer) feature and allow users to launch them. |
 | EXPAND_STATUS_BAR | Allow launcher interactions with the Android notification panel. |
-| ACCESS_COARSE_LOCATION | Reserved for optional location-related functionality, if implemented. |
-| ACCESS_FINE_LOCATION | Reserved for optional location-related functionality, if implemented. |
+| ACCESS_COARSE_LOCATION | Obtain approximate device location to provide local weather information when the user enables the weather feature. |
+| ACCESS_FINE_LOCATION | Obtain more accurate device location for weather information when necessary and permitted by the user. |
 
-These permissions are used to support application functionality. They do not imply that personal information is collected or transmitted to external servers.
+### Device Administrator
 
-GABUT Launcher does not request broad access to the user's photo or video library.
+GABUT Launcher optionally uses Android Device Administrator functionality to provide the Lock Screen shortcut.
+
+When users explicitly activate this feature, the application uses Android's DevicePolicyManager API to lock the device screen when the user triggers the Lock Screen action.
+
+Device Administrator access is not used to prevent application uninstallation, restrict user control, or perform unauthorized device management.
+
+Users can deactivate this functionality through Android system settings.
 
 ## 4. Data Storage and Sharing
 
