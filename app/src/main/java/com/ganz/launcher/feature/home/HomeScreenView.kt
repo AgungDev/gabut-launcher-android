@@ -1,76 +1,66 @@
 package com.ganz.launcher.feature.home
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
+import android.annotation.SuppressLint
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.ganz.launcher.R
-import com.ganz.launcher.core.design.theme.GlassCard
-import com.ganz.launcher.core.design.theme.LocalCustomColors
-import com.ganz.launcher.core.design.theme.rememberClockState
-import com.ganz.launcher.core.design.widget.LauncherWidgetInfo
-import com.ganz.launcher.core.design.widget.WidgetSize
-import com.ganz.launcher.core.design.widget.WidgetType
+import com.ganz.launcher.core.design.theme.backdropBlurCompat
+import com.ganz.launcher.core.platform.AppIconCache
 import com.ganz.launcher.core.platform.AppInfo
-import com.ganz.launcher.data.repository.LauncherRepositoryImpl
-import com.ganz.launcher.feature.home.components.EditableWidgetWrapper
-import com.ganz.launcher.feature.home.components.HomeClockWidget
+import com.ganz.launcher.core.platform.AppWidgetHostManager
+import com.ganz.launcher.core.platform.InstalledWidgetOption
 import com.ganz.launcher.feature.home.components.HomeDockBar
-import com.ganz.launcher.feature.home.components.HomeFavoritesWidget
-import com.ganz.launcher.feature.home.components.HomePerformanceWidget
-import com.ganz.launcher.feature.home.components.HomeRecentsWidget
-import com.ganz.launcher.feature.home.components.HomeSearchBarWidget
-import com.ganz.launcher.feature.home.components.HomeShortcutsWidget
-import com.ganz.launcher.feature.home.components.HomeWeatherWidget
-import com.ganz.launcher.feature.home.dialogs.AddWidgetDialog
-import com.ganz.launcher.feature.weather.WeatherService
-import java.util.UUID
+import com.ganz.launcher.feature.home.components.HomeEditActionBar
+import com.ganz.launcher.feature.home.components.HomeHeaderBar
+import com.ganz.launcher.feature.home.components.HomePageIndicator
+import com.ganz.launcher.feature.home.components.HomeWidgetResizeHud
+import com.ganz.launcher.feature.home.components.HomeWorkspaceGrid
+import com.ganz.launcher.feature.home.dialogs.AppPickerDialog
+import com.ganz.launcher.feature.home.dialogs.AppWidgetPickerDialog
+import com.ganz.launcher.feature.home.dialogs.FolderOverlayDialog
+import com.ganz.launcher.feature.home.dialogs.HomeItemActionDialog
+import com.ganz.launcher.feature.home.model.HomeItemType
+import com.ganz.launcher.feature.home.model.HomeWorkspaceItem
+import com.ganz.launcher.feature.home.model.computeHomeGridSpec
+import kotlinx.coroutines.launch
 
 private enum class TouchGestureMode {
     IDLE,
@@ -78,73 +68,113 @@ private enum class TouchGestureMode {
     NOTIFICATION_SHADE
 }
 
+private enum class AppPickerMode {
+    ADD_APPS_TO_HOME,
+    CREATE_NEW_FOLDER,
+    CREATE_FOLDER_FROM_APP,
+    ADD_APPS_TO_FOLDER
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreenView(
-    wallpaperUri: String = "",
     topPadding: Dp = 0.dp,
     bottomPadding: Dp = 0.dp,
     installedApps: List<AppInfo>,
-    favoritePackageNames: Set<String>,
-    recentPackageNames: List<String>,
-    widgetsList: List<LauncherWidgetInfo> = emptyList(),
-    onSaveWidgets: (List<LauncherWidgetInfo>) -> Unit = {},
+    favoritePackageNames: Set<String> = emptySet(),
+    recentPackageNames: List<String> = emptyList(),
+    homeItems: List<HomeWorkspaceItem>,
+    appWidgetHostManager: AppWidgetHostManager,
+    appIconCache: AppIconCache,
+    onSaveHomeItems: (List<HomeWorkspaceItem>) -> Unit,
+    onRequestAddAppWidget: (InstalledWidgetOption, Int) -> Unit,
     onOpenAppDrawer: () -> Unit,
     onOpenSettings: () -> Unit,
     onLaunchApp: (String) -> Unit,
-    onCleanMemory: () -> Unit,
-    onLockScreenShortcut: () -> Unit,
-    weatherService: WeatherService,
     getDrawerProgress: (() -> Float)? = null,
     onInteractiveDragStart: (() -> Unit)? = null,
     onInteractiveDrag: ((Float) -> Unit)? = null,
     onInteractiveDragEnd: ((Float) -> Unit)? = null,
     onExpandNotificationShade: (() -> Unit)? = null
 ) {
-    val colors = LocalCustomColors.current
+    val scope = rememberCoroutineScope()
 
-    val clockState = rememberClockState()
-    val hourString = clockState.hourString
-    val minuteString = clockState.minuteString
-    val dateString = clockState.dateString
+    val appsByPackage = remember(installedApps) {
+        installedApps.associateBy { it.packageName }
+    }
 
-    val favoriteApps = remember(installedApps, favoritePackageNames) {
-        val mapped = favoritePackageNames.mapNotNull { pkg ->
-            installedApps.find { it.packageName == pkg }
-        }
+    val favoriteApps = remember(installedApps, favoritePackageNames, appsByPackage) {
+        val mapped = favoritePackageNames.mapNotNull { appsByPackage[it] }
         if (mapped.isNotEmpty()) mapped else installedApps.take(4)
     }
 
-    val recentApps = remember(installedApps, recentPackageNames) {
-        val mapped = recentPackageNames.mapNotNull { pkg ->
-            installedApps.find { it.packageName == pkg }
-        }
-        if (mapped.isNotEmpty()) mapped else installedApps.take(6)
+    val recentApps = remember(installedApps, recentPackageNames, appsByPackage) {
+        val mapped = recentPackageNames.mapNotNull { appsByPackage[it] }.distinctBy { it.packageName }
+        if (mapped.isNotEmpty()) mapped else installedApps.take(8)
     }
 
     var isEditMode by remember { mutableStateOf(false) }
-    var showAddWidgetDialog by remember { mutableStateOf(false) }
-    var currentWidgets by remember(widgetsList) {
-        mutableStateOf(if (widgetsList.isNotEmpty()) widgetsList else listOf(
-            LauncherWidgetInfo("w1", WidgetType.CLOCK_DATE, WidgetSize.MEDIUM, 1),
-            LauncherWidgetInfo("w2", WidgetType.WEATHER, WidgetSize.SMALL, 1),
-            LauncherWidgetInfo("w3", WidgetType.SEARCH_BAR, WidgetSize.FULL, 1),
-            LauncherWidgetInfo("w4", WidgetType.FAVORITES, WidgetSize.MEDIUM, 1),
-            LauncherWidgetInfo("w5", WidgetType.SHORTCUTS, WidgetSize.SMALL, 1),
-            LauncherWidgetInfo("w6", WidgetType.RECENTS, WidgetSize.FULL, 1),
-            LauncherWidgetInfo("w7", WidgetType.PERFORMANCE, WidgetSize.FULL, 0),
-            LauncherWidgetInfo("w8", WidgetType.FAVORITES, WidgetSize.FULL, 2)
-        ))
+    var isDraggingItem by remember { mutableStateOf(false) }
+    var openFolderId by remember { mutableStateOf<String?>(null) }
+    var selectedResizeItemId by remember { mutableStateOf<String?>(null) }
+    var actionDialogItemId by remember { mutableStateOf<String?>(null) }
+
+    var showWidgetPicker by remember { mutableStateOf(false) }
+    var appPickerMode by remember { mutableStateOf<AppPickerMode?>(null) }
+    var appPickerTargetId by remember { mutableStateOf<String?>(null) }
+
+    val openFolder = remember(homeItems, openFolderId) {
+        openFolderId?.let { id -> homeItems.find { it.id == id && it.type == HomeItemType.FOLDER } }
+    }
+    val selectedResizeItem = remember(homeItems, selectedResizeItemId) {
+        selectedResizeItemId?.let { id -> homeItems.find { it.id == id } }
+    }
+    val actionDialogItem = remember(homeItems, actionDialogItemId) {
+        actionDialogItemId?.let { id -> homeItems.find { it.id == id } }
     }
 
-    val pagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
+    // Dynamic page count: always at least 1 page; adds 1 blank trailing page during edit mode
+    val highestUsedPage = remember(homeItems) {
+        homeItems.maxOfOrNull { it.pageIndex } ?: 0
+    }
+    val pageCount = remember(highestUsedPage, isEditMode) {
+        val base = (highestUsedPage + 1).coerceAtLeast(1)
+        if (isEditMode) (base + 1).coerceAtMost(5) else base
+    }
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { pageCount })
 
-    val homeNestedScrollConnection = remember(pagerState, getDrawerProgress, onOpenAppDrawer, onExpandNotificationShade, onInteractiveDragStart, onInteractiveDrag, onInteractiveDragEnd) {
+    LaunchedEffect(pageCount) {
+        if (pagerState.currentPage >= pageCount) {
+            pagerState.scrollToPage((pageCount - 1).coerceAtLeast(0))
+        }
+    }
+
+    BackHandler(enabled = openFolder != null || selectedResizeItem != null || isEditMode) {
+        when {
+            openFolder != null -> openFolderId = null
+            selectedResizeItem != null -> selectedResizeItemId = null
+            isEditMode -> isEditMode = false
+        }
+    }
+
+    val homeNestedScrollConnection = remember(
+        pagerState,
+        getDrawerProgress,
+        onOpenAppDrawer,
+        onExpandNotificationShade,
+        onInteractiveDragStart,
+        onInteractiveDrag,
+        onInteractiveDragEnd,
+        isEditMode,
+        isDraggingItem,
+        openFolderId
+    ) {
         object : NestedScrollConnection {
             private var gestureMode = TouchGestureMode.IDLE
             private var accumulatedDownDrag = 0f
 
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (openFolderId != null || isDraggingItem) return Offset.Zero
                 if (source == NestedScrollSource.UserInput) {
                     val absX = kotlin.math.abs(available.x)
                     val absY = kotlin.math.abs(available.y)
@@ -195,14 +225,6 @@ fun HomeScreenView(
                 return Offset.Zero
             }
 
-            override fun onPostScroll(
-                consumed: Offset,
-                available: Offset,
-                source: NestedScrollSource
-            ): Offset {
-                return Offset.Zero
-            }
-
             override suspend fun onPreFling(available: Velocity): Velocity {
                 if (gestureMode == TouchGestureMode.APP_DRAWER) {
                     gestureMode = TouchGestureMode.IDLE
@@ -226,349 +248,449 @@ fun HomeScreenView(
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .combinedClickable(
-                onClick = {},
-                onLongClick = { isEditMode = true }
-            )
-            .nestedScroll(homeNestedScrollConnection)
-    ) {
-        Column(
+    val blurRadius by animateDpAsState(
+        targetValue = if (openFolder != null) 18.dp else 0.dp,
+        animationSpec = tween(durationMillis = 220),
+        label = "home_backdrop_blur"
+    )
+
+    var lastComputedColumns by remember { mutableIntStateOf(4) }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Main Home Layer (smoothly blurs on API 31+ when Folder Overlay opens)
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = topPadding + 8.dp, bottom = bottomPadding + 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.Start,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Image(
-                    painter = painterResource(id = R.drawable.ic_gbt_logo),
-                    contentDescription = "GBT Logo",
-                    modifier = Modifier
-                        .size(52.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                .backdropBlurCompat(blurRadius)
+                .combinedClickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {
+                        if (selectedResizeItemId != null) {
+                            selectedResizeItemId = null
+                        }
+                    },
+                    onLongClick = {
+                        isEditMode = true
+                    }
                 )
-                Spacer(modifier = Modifier.width(14.dp))
-                Column(
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Text(
-                        text = "G A B U T",
-                        color = colors.textPrimary,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 2.sp
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "Great Apps, Beautifully Unified Today.",
-                        color = colors.textSecondary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-            }
+                .nestedScroll(homeNestedScrollConnection)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = topPadding + 6.dp, bottom = bottomPadding + 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                HomeHeaderBar(
+                    isEditMode = isEditMode,
+                    isResizing = selectedResizeItem != null,
+                    onExitEditMode = {
+                        isEditMode = false
+                        selectedResizeItemId = null
+                    }
+                )
 
-            if (isEditMode) {
-                Row(
+                Spacer(modifier = Modifier.height(4.dp))
+
+                // Responsive Multi-Page Modular Workspace
+                @SuppressLint("UnusedBoxWithConstraintsScope")
+                BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                        .weight(1f)
                 ) {
-                    Text(
-                        text = "✏️ Mode Edit Widget",
-                        color = colors.accentCyan,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = { showAddWidgetDialog = true },
-                            colors = ButtonDefaults.buttonColors(containerColor = colors.primaryViolet),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.height(34.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
-                        ) {
-                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Tambah Widget", fontSize = 11.sp, color = Color.White)
-                        }
-
-                        Button(
-                            onClick = {
-                                isEditMode = false
-                                onSaveWidgets(currentWidgets)
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4CAF50)),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.height(34.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
-                        ) {
-                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Selesai", fontSize = 11.sp, color = Color.White)
-                        }
+                    val containerWidth = maxWidth
+                    val containerHeight = maxHeight
+                    val gridSpec = remember(containerWidth, containerHeight) {
+                        computeHomeGridSpec(
+                            availableWidth = (containerWidth - 32.dp).coerceAtLeast(240.dp),
+                            availableHeight = (containerHeight - 16.dp).coerceAtLeast(240.dp)
+                        )
                     }
-                }
-            }
+                    SideEffect {
+                        lastComputedColumns = gridSpec.columns
+                    }
 
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-            ) { pageIndex ->
-                val pageWidgets = remember(currentWidgets, pageIndex) {
-                    currentWidgets.filter { it.pageIndex == pageIndex }
-                }
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 20.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    if (pageWidgets.isEmpty()) {
-                        GlassCard(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(140.dp),
-                            cornerRadius = 22.dp
-                        ) {
-                            Box(
-                                modifier = Modifier.fillMaxSize(),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "Halaman ini belum memiliki widget\nKlik '+ Tambah Widget' untuk menambahkan",
-                                    color = colors.textSecondary,
-                                    fontSize = 13.sp,
-                                    overflow = TextOverflow.Clip
-                                )
-                            }
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier.fillMaxSize(),
+                        userScrollEnabled = selectedResizeItem == null && !isDraggingItem
+                    ) { pageIndex ->
+                        val pageItems = remember(homeItems, pageIndex) {
+                            homeItems.filter { it.pageIndex == pageIndex }
                         }
-                    } else {
-                        var idx = 0
-                        while (idx < pageWidgets.size) {
-                            val current = pageWidgets[idx]
-                            val next = pageWidgets.getOrNull(idx + 1)
 
-                            if (current.size != WidgetSize.FULL && next != null && next.size != WidgetSize.FULL) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Box(modifier = Modifier.weight(1f)) {
-                                        EditableWidgetWrapper(
-                                            widget = current,
-                                            isEditMode = isEditMode,
-                                            onDelete = {
-                                                currentWidgets = currentWidgets.filter { it.id != current.id }
-                                            },
-                                            onResize = {
-                                                val newSize = when (current.size) {
-                                                    WidgetSize.SMALL -> WidgetSize.MEDIUM
-                                                    WidgetSize.MEDIUM -> WidgetSize.FULL
-                                                    WidgetSize.FULL -> WidgetSize.SMALL
-                                                }
-                                                currentWidgets = currentWidgets.map {
-                                                    if (it.id == current.id) it.copy(size = newSize) else it
-                                                }
-                                            }
-                                        ) {
-                                            RenderSingleWidget(
-                                                widget = current,
-                                                hourString = hourString,
-                                                minuteString = minuteString,
-                                                dateString = dateString,
-                                                weatherService = weatherService,
-                                                favoriteApps = favoriteApps,
-                                                recentApps = recentApps,
-                                                onOpenAppDrawer = onOpenAppDrawer,
-                                                onOpenSettings = onOpenSettings,
-                                                onLaunchApp = onLaunchApp,
-                                                onCleanMemory = onCleanMemory,
-                                                onLockScreenShortcut = onLockScreenShortcut
-                                            )
-                                        }
-                                    }
-
-                                    Box(modifier = Modifier.weight(1f)) {
-                                        EditableWidgetWrapper(
-                                            widget = next,
-                                            isEditMode = isEditMode,
-                                            onDelete = {
-                                                currentWidgets = currentWidgets.filter { it.id != next.id }
-                                            },
-                                            onResize = {
-                                                val newSize = when (next.size) {
-                                                    WidgetSize.SMALL -> WidgetSize.MEDIUM
-                                                    WidgetSize.MEDIUM -> WidgetSize.FULL
-                                                    WidgetSize.FULL -> WidgetSize.SMALL
-                                                }
-                                                currentWidgets = currentWidgets.map {
-                                                    if (it.id == next.id) it.copy(size = newSize) else it
-                                                }
-                                            }
-                                        ) {
-                                            RenderSingleWidget(
-                                                widget = next,
-                                                hourString = hourString,
-                                                minuteString = minuteString,
-                                                dateString = dateString,
-                                                weatherService = weatherService,
-                                                favoriteApps = favoriteApps,
-                                                recentApps = recentApps,
-                                                onOpenAppDrawer = onOpenAppDrawer,
-                                                onOpenSettings = onOpenSettings,
-                                                onLaunchApp = onLaunchApp,
-                                                onCleanMemory = onCleanMemory,
-                                                onLockScreenShortcut = onLockScreenShortcut
-                                            )
-                                        }
-                                    }
-                                }
-                                idx += 2
-                            } else {
-                                EditableWidgetWrapper(
-                                    widget = current,
-                                    isEditMode = isEditMode,
-                                    onDelete = {
-                                        currentWidgets = currentWidgets.filter { it.id != current.id }
-                                    },
-                                    onResize = {
-                                        val newSize = when (current.size) {
-                                            WidgetSize.SMALL -> WidgetSize.MEDIUM
-                                            WidgetSize.MEDIUM -> WidgetSize.FULL
-                                            WidgetSize.FULL -> WidgetSize.SMALL
-                                        }
-                                        currentWidgets = currentWidgets.map {
-                                            if (it.id == current.id) it.copy(size = newSize) else it
-                                        }
-                                    }
-                                ) {
-                                    RenderSingleWidget(
-                                        widget = current,
-                                        hourString = hourString,
-                                        minuteString = minuteString,
-                                        dateString = dateString,
-                                        weatherService = weatherService,
-                                        favoriteApps = favoriteApps,
-                                        recentApps = recentApps,
-                                        onOpenAppDrawer = onOpenAppDrawer,
-                                        onOpenSettings = onOpenSettings,
-                                        onLaunchApp = onLaunchApp,
-                                        onCleanMemory = onCleanMemory,
-                                        onLockScreenShortcut = onLockScreenShortcut
+                        HomeWorkspaceGrid(
+                            items = pageItems,
+                            gridSpec = gridSpec,
+                            appsByPackage = appsByPackage,
+                            favoriteApps = favoriteApps,
+                            recentApps = recentApps,
+                            appWidgetHostManager = appWidgetHostManager,
+                            isEditMode = isEditMode,
+                            isFirstAndOnlyEmptyPage = homeItems.isEmpty() && pageIndex == 0,
+                            selectedResizeItemId = selectedResizeItemId,
+                            onActivateEditMode = { isEditMode = true },
+                            onDraggingStateChanged = { dragging -> isDraggingItem = dragging },
+                            onMoveItemToCell = { movedItem, targetCol, targetRow ->
+                                onSaveHomeItems(
+                                    HomeWorkspaceMutations.moveItemToCell(
+                                        currentItems = homeItems,
+                                        itemId = movedItem.id,
+                                        targetCol = targetCol,
+                                        targetRow = targetRow,
+                                        columns = gridSpec.columns
                                     )
-                                }
-                                idx += 1
-                            }
-                        }
+                                )
+                            },
+                            onLaunchApp = onLaunchApp,
+                            onOpenFolder = { folder -> openFolderId = folder.id },
+                            onLongClickItem = { item ->
+                                isEditMode = true
+                                actionDialogItemId = item.id
+                            },
+                            onSelectResizeItem = { item ->
+                                selectedResizeItemId = if (selectedResizeItemId == item.id) null else item.id
+                            },
+                            onResizeItem = { item, newCol, newRow ->
+                                onSaveHomeItems(
+                                    HomeWorkspaceMutations.resizeItem(
+                                        currentItems = homeItems,
+                                        itemId = item.id,
+                                        newColSpan = newCol,
+                                        newRowSpan = newRow,
+                                        columns = gridSpec.columns
+                                    )
+                                )
+                            },
+                            onToggleFolderSize = { folder ->
+                                onSaveHomeItems(
+                                    HomeWorkspaceMutations.toggleFolderSize(homeItems, folder.id)
+                                )
+                            },
+                            onRemoveItem = { item ->
+                                if (selectedResizeItemId == item.id) selectedResizeItemId = null
+                                if (openFolderId == item.id) openFolderId = null
+                                onSaveHomeItems(
+                                    HomeWorkspaceMutations.removeItem(homeItems, item.id, appWidgetHostManager)
+                                )
+                            },
+                            onQuickAddApp = {
+                                appPickerMode = AppPickerMode.ADD_APPS_TO_HOME
+                                appPickerTargetId = null
+                            },
+                            onQuickAddFolder = {
+                                appPickerMode = AppPickerMode.CREATE_NEW_FOLDER
+                                appPickerTargetId = null
+                            },
+                            onQuickAddWidget = { showWidgetPicker = true }
+                        )
                     }
-
-                    Spacer(modifier = Modifier.height(12.dp))
                 }
-            }
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(vertical = 6.dp)
-            ) {
-                repeat(3) { index ->
-                    val isActive = pagerState.currentPage == index
-                    Box(
-                        modifier = Modifier
-                            .size(if (isActive) 8.dp else 6.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (isActive) colors.primaryViolet
-                                else colors.textSecondary.copy(alpha = 0.4f)
-                            )
+                HomePageIndicator(
+                    pageCount = pageCount,
+                    currentPage = pagerState.currentPage,
+                    onSelectPage = { target ->
+                        scope.launch { pagerState.animateScrollToPage(target) }
+                    }
+                )
+
+                // Contextual Bottom Area: Resize HUD OR Edit Toolbar OR Modern Floating Dock
+                AnimatedVisibility(
+                    visible = selectedResizeItem != null,
+                    enter = slideInVertically { it / 2 } + fadeIn(),
+                    exit = slideOutVertically { it / 2 } + fadeOut()
+                ) {
+                    selectedResizeItem?.let { resizingItem ->
+                        HomeWidgetResizeHud(
+                            item = resizingItem,
+                            maxColumns = lastComputedColumns,
+                            pageCount = (pageCount + 1).coerceAtMost(5),
+                            onResize = { newCol, newRow ->
+                                onSaveHomeItems(
+                                    HomeWorkspaceMutations.resizeItem(
+                                        currentItems = homeItems,
+                                        itemId = resizingItem.id,
+                                        newColSpan = newCol,
+                                        newRowSpan = newRow,
+                                        columns = lastComputedColumns
+                                    )
+                                )
+                            },
+                            onMoveOrder = { delta ->
+                                onSaveHomeItems(
+                                    HomeWorkspaceMutations.moveItemOrder(homeItems, resizingItem.id, delta)
+                                )
+                            },
+                            onMoveToPage = { targetPage ->
+                                onSaveHomeItems(
+                                    HomeWorkspaceMutations.moveItemToPage(homeItems, resizingItem.id, targetPage)
+                                )
+                                scope.launch {
+                                    if (targetPage < pageCount) {
+                                        pagerState.animateScrollToPage(targetPage)
+                                    }
+                                }
+                            },
+                            onDelete = {
+                                selectedResizeItemId = null
+                                onSaveHomeItems(
+                                    HomeWorkspaceMutations.removeItem(homeItems, resizingItem.id, appWidgetHostManager)
+                                )
+                            },
+                            onDone = { selectedResizeItemId = null }
+                        )
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = isEditMode && selectedResizeItem == null,
+                    enter = slideInVertically { it / 2 } + fadeIn(),
+                    exit = slideOutVertically { it / 2 } + fadeOut()
+                ) {
+                    HomeEditActionBar(
+                        onAddApps = {
+                            appPickerMode = AppPickerMode.ADD_APPS_TO_HOME
+                            appPickerTargetId = null
+                        },
+                        onAddFolder = {
+                            appPickerMode = AppPickerMode.CREATE_NEW_FOLDER
+                            appPickerTargetId = null
+                        },
+                        onAddWidget = { showWidgetPicker = true },
+                        onOpenSettings = {
+                            isEditMode = false
+                            onOpenSettings()
+                        }
                     )
                 }
-            }
 
-            HomeDockBar(onOpenAppDrawer = onOpenAppDrawer)
+                AnimatedVisibility(
+                    visible = !isEditMode && selectedResizeItem == null,
+                    enter = fadeIn(),
+                    exit = fadeOut()
+                ) {
+                    HomeDockBar(onOpenAppDrawer = onOpenAppDrawer)
+                }
+            }
+        }
+
+        // Modern Blurred Folder Overlay
+        AnimatedVisibility(
+            visible = openFolder != null,
+            enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.90f, animationSpec = tween(220)),
+            exit = fadeOut(tween(150)) + scaleOut(targetScale = 0.92f, animationSpec = tween(160))
+        ) {
+            openFolder?.let { folder ->
+                FolderOverlayDialog(
+                    folderItem = folder,
+                    appsByPackage = appsByPackage,
+                    onDismiss = { openFolderId = null },
+                    onLaunchApp = onLaunchApp,
+                    onRenameFolder = { newTitle ->
+                        onSaveHomeItems(HomeWorkspaceMutations.renameFolder(homeItems, folder.id, newTitle))
+                    },
+                    onAddAppsClick = {
+                        appPickerMode = AppPickerMode.ADD_APPS_TO_FOLDER
+                        appPickerTargetId = folder.id
+                    },
+                    onRemoveAppFromFolder = { pkg ->
+                        onSaveHomeItems(HomeWorkspaceMutations.removeAppFromFolder(homeItems, folder.id, pkg))
+                    },
+                    onToggleFolderSize = {
+                        onSaveHomeItems(HomeWorkspaceMutations.toggleFolderSize(homeItems, folder.id))
+                    },
+                    onDeleteFolder = {
+                        openFolderId = null
+                        onSaveHomeItems(HomeWorkspaceMutations.removeItem(homeItems, folder.id, appWidgetHostManager))
+                    }
+                )
+            }
         }
     }
 
-    if (showAddWidgetDialog) {
-        AddWidgetDialog(
-            currentPageIndex = pagerState.currentPage,
-            onDismiss = { showAddWidgetDialog = false },
-            onAddWidget = { newType, newSize, targetPage ->
-                showAddWidgetDialog = false
-                val newWidget = LauncherWidgetInfo(
-                    id = UUID.randomUUID().toString(),
-                    type = newType,
-                    size = newSize,
-                    pageIndex = targetPage
-                )
-                currentWidgets = currentWidgets + newWidget
-                onSaveWidgets(currentWidgets)
+    // Long-press Item Action Menu
+    actionDialogItem?.let { item ->
+        val existingFolders = remember(homeItems) {
+            homeItems.filter { it.type == HomeItemType.FOLDER }
+        }
+        HomeItemActionDialog(
+            item = item,
+            appInfo = if (item.type == HomeItemType.APP) appsByPackage[item.packageName] else null,
+            existingFolders = existingFolders,
+            pageCount = pageCount,
+            onDismiss = { actionDialogItemId = null },
+            onOpen = {
+                when (item.type) {
+                    HomeItemType.APP -> onLaunchApp(item.packageName)
+                    HomeItemType.FOLDER -> openFolderId = item.id
+                    HomeItemType.APP_WIDGET,
+                    HomeItemType.CLOCK_WIDGET,
+                    HomeItemType.FAVORITES_WIDGET -> selectedResizeItemId = item.id
+                    HomeItemType.RECENTS_WIDGET -> Unit
+                }
+            },
+            onResize = {
+                when (item.type) {
+                    HomeItemType.FOLDER -> {
+                        onSaveHomeItems(HomeWorkspaceMutations.toggleFolderSize(homeItems, item.id))
+                    }
+                    HomeItemType.APP_WIDGET,
+                    HomeItemType.CLOCK_WIDGET,
+                    HomeItemType.FAVORITES_WIDGET -> {
+                        selectedResizeItemId = item.id
+                    }
+                    HomeItemType.APP,
+                    HomeItemType.RECENTS_WIDGET -> Unit
+                }
+            },
+            onMoveToFolder = { targetFolderId ->
+                onSaveHomeItems(HomeWorkspaceMutations.moveAppItemToFolder(homeItems, item.id, targetFolderId))
+            },
+            onCreateFolderWithApp = {
+                appPickerMode = AppPickerMode.CREATE_FOLDER_FROM_APP
+                appPickerTargetId = item.id
+            },
+            onAddAppsToFolder = {
+                appPickerMode = AppPickerMode.ADD_APPS_TO_FOLDER
+                appPickerTargetId = item.id
+            },
+            onMoveToPage = { targetPage ->
+                onSaveHomeItems(HomeWorkspaceMutations.moveItemToPage(homeItems, item.id, targetPage))
+            },
+            onDelete = {
+                if (selectedResizeItemId == item.id) selectedResizeItemId = null
+                if (openFolderId == item.id) openFolderId = null
+                onSaveHomeItems(HomeWorkspaceMutations.removeItem(homeItems, item.id, appWidgetHostManager))
             }
         )
     }
-}
 
-@Composable
-fun RenderSingleWidget(
-    widget: LauncherWidgetInfo,
-    hourString: String,
-    minuteString: String,
-    dateString: String,
-    weatherService: WeatherService,
-    favoriteApps: List<AppInfo>,
-    recentApps: List<AppInfo>,
-    onOpenAppDrawer: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onLaunchApp: (String) -> Unit,
-    onCleanMemory: () -> Unit,
-    onLockScreenShortcut: () -> Unit
-) {
-    when (widget.type) {
-        WidgetType.CLOCK_DATE -> {
-            HomeClockWidget(hourString = hourString, minuteString = minuteString, dateString = dateString)
+    // Searchable Multi-Select App Picker (Home Apps / New Folder / Folder Contents)
+    appPickerMode?.let { mode ->
+        val sourceItem = appPickerTargetId?.let { id -> homeItems.find { it.id == id } }
+        val initialSelection = when (mode) {
+            AppPickerMode.CREATE_FOLDER_FROM_APP -> sourceItem?.packageName?.let { setOf(it) } ?: emptySet()
+            AppPickerMode.ADD_APPS_TO_FOLDER -> sourceItem?.folderPackages?.toSet() ?: emptySet()
+            else -> emptySet()
         }
-        WidgetType.WEATHER -> {
-            HomeWeatherWidget(weatherService = weatherService)
+        val dialogTitle = when (mode) {
+            AppPickerMode.ADD_APPS_TO_HOME -> "Tambah Aplikasi ke Home"
+            AppPickerMode.CREATE_NEW_FOLDER, AppPickerMode.CREATE_FOLDER_FROM_APP -> "Buat Folder Aplikasi"
+            AppPickerMode.ADD_APPS_TO_FOLDER -> "Pilih Aplikasi Folder"
         }
-        WidgetType.SEARCH_BAR -> {
-            HomeSearchBarWidget(onOpenAppDrawer = onOpenAppDrawer)
-        }
-        WidgetType.FAVORITES -> {
-            HomeFavoritesWidget(favoriteApps = favoriteApps, onLaunchApp = onLaunchApp, onOpenAppDrawer = onOpenAppDrawer)
-        }
-        WidgetType.SHORTCUTS -> {
-            HomeShortcutsWidget(onCleanMemory = onCleanMemory, onLockScreenShortcut = onLockScreenShortcut, onOpenSettings = onOpenSettings)
-        }
-        WidgetType.RECENTS -> {
-            HomeRecentsWidget(recentApps = recentApps, onLaunchApp = onLaunchApp)
-        }
-        WidgetType.PERFORMANCE -> {
-            HomePerformanceWidget(
-                widgetSize = widget.size,
-                dateString = dateString,
-                hourString = hourString,
-                minuteString = minuteString,
-                weatherService = weatherService,
-                onCleanMemory = onCleanMemory,
-                onOpenSettings = onOpenSettings
-            )
-        }
+
+        AppPickerDialog(
+            title = dialogTitle,
+            installedApps = installedApps,
+            initialSelectedPackages = initialSelection,
+            showFolderNameInput = mode == AppPickerMode.CREATE_NEW_FOLDER || mode == AppPickerMode.CREATE_FOLDER_FROM_APP,
+            initialFolderName = if (mode == AppPickerMode.CREATE_FOLDER_FROM_APP) {
+                appsByPackage[sourceItem?.packageName]?.label ?: "Folder"
+            } else {
+                "Folder Baru"
+            },
+            confirmLabel = when (mode) {
+                AppPickerMode.ADD_APPS_TO_HOME -> "Tambahkan"
+                AppPickerMode.CREATE_NEW_FOLDER, AppPickerMode.CREATE_FOLDER_FROM_APP -> "Buat Folder"
+                AppPickerMode.ADD_APPS_TO_FOLDER -> "Simpan"
+            },
+            onDismiss = {
+                appPickerMode = null
+                appPickerTargetId = null
+            },
+            onConfirm = { chosenFolderName, selectedPackages ->
+                when (mode) {
+                    AppPickerMode.ADD_APPS_TO_HOME -> {
+                        onSaveHomeItems(
+                            HomeWorkspaceMutations.addAppsToPage(
+                                currentItems = homeItems,
+                                packages = selectedPackages,
+                                pageIndex = pagerState.currentPage
+                            )
+                        )
+                    }
+                    AppPickerMode.CREATE_NEW_FOLDER -> {
+                        onSaveHomeItems(
+                            HomeWorkspaceMutations.createFolder(
+                                currentItems = homeItems,
+                                title = chosenFolderName,
+                                packages = selectedPackages,
+                                pageIndex = pagerState.currentPage
+                            )
+                        )
+                    }
+                    AppPickerMode.CREATE_FOLDER_FROM_APP -> {
+                        onSaveHomeItems(
+                            HomeWorkspaceMutations.createFolder(
+                                currentItems = homeItems,
+                                title = chosenFolderName,
+                                packages = selectedPackages,
+                                pageIndex = sourceItem?.pageIndex ?: pagerState.currentPage,
+                                removeSourceAppItemId = sourceItem?.id
+                            )
+                        )
+                    }
+                    AppPickerMode.ADD_APPS_TO_FOLDER -> {
+                        val folderId = appPickerTargetId
+                        if (folderId != null) {
+                            val updated = homeItems.map { item ->
+                                if (item.id == folderId && item.type == HomeItemType.FOLDER) {
+                                    item.copy(folderPackages = selectedPackages.distinct())
+                                } else {
+                                    item
+                                }
+                            }
+                            onSaveHomeItems(updated)
+                        }
+                    }
+                }
+                appPickerMode = null
+                appPickerTargetId = null
+            }
+        )
+    }
+
+    // Android System & GABUT Widget Picker
+    if (showWidgetPicker) {
+        AppWidgetPickerDialog(
+            appWidgetHostManager = appWidgetHostManager,
+            appIconCache = appIconCache,
+            maxColumns = lastComputedColumns,
+            onDismiss = { showWidgetPicker = false },
+            onSelectClockWidget = {
+                showWidgetPicker = false
+                onSaveHomeItems(
+                    HomeWorkspaceMutations.addClockWidget(
+                        currentItems = homeItems,
+                        pageIndex = pagerState.currentPage
+                    )
+                )
+            },
+            onSelectFavoritesWidget = {
+                showWidgetPicker = false
+                onSaveHomeItems(
+                    HomeWorkspaceMutations.addFavoritesWidget(
+                        currentItems = homeItems,
+                        pageIndex = pagerState.currentPage
+                    )
+                )
+            },
+            onSelectRecentsWidget = {
+                showWidgetPicker = false
+                onSaveHomeItems(
+                    HomeWorkspaceMutations.addRecentsWidget(
+                        currentItems = homeItems,
+                        pageIndex = pagerState.currentPage
+                    )
+                )
+            },
+            onSelectWidget = { option ->
+                showWidgetPicker = false
+                onRequestAddAppWidget(option, pagerState.currentPage)
+            }
+        )
     }
 }

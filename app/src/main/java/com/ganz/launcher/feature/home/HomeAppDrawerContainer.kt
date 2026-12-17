@@ -23,11 +23,13 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ganz.launcher.core.design.theme.FuturisticBackground
-import com.ganz.launcher.core.design.widget.LauncherWidgetInfo
+import com.ganz.launcher.core.platform.AppIconCache
 import com.ganz.launcher.core.platform.AppInfo
+import com.ganz.launcher.core.platform.AppWidgetHostManager
+import com.ganz.launcher.core.platform.InstalledWidgetOption
 import com.ganz.launcher.core.platform.NotificationShadeHelper
 import com.ganz.launcher.feature.appdrawer.AppDrawerView
-import com.ganz.launcher.feature.weather.WeatherService
+import com.ganz.launcher.feature.home.model.HomeWorkspaceItem
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -38,16 +40,17 @@ fun HomeAppDrawerContainer(
     bottomPadding: Dp = 0.dp,
     installedApps: List<AppInfo>,
     favoritePackageNames: Set<String>,
-    recentPackageNames: List<String>,
-    widgetsList: List<LauncherWidgetInfo> = emptyList(),
-    onSaveWidgets: (List<LauncherWidgetInfo>) -> Unit = {},
+    recentPackageNames: List<String> = emptyList(),
+    homeItems: List<HomeWorkspaceItem>,
+    appWidgetHostManager: AppWidgetHostManager,
+    appIconCache: AppIconCache,
+    onSaveHomeItems: (List<HomeWorkspaceItem>) -> Unit,
+    onRequestAddAppWidget: (InstalledWidgetOption, Int) -> Unit,
+    onAddAppToHomeFromDrawer: (String) -> Unit,
     isAppDrawerRequested: Boolean,
     onOpenSettings: () -> Unit,
     onLaunchApp: (String) -> Unit,
     onToggleFavorite: (String) -> Unit,
-    onCleanMemory: () -> Unit,
-    onLockScreenShortcut: () -> Unit,
-    weatherService: WeatherService,
     onAppDrawerStateChanged: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
@@ -139,7 +142,7 @@ fun HomeAppDrawerContainer(
 
         val effectiveVelocity = when {
             abs(flingVelocityY) > 100f -> flingVelocityY
-            dt > 0.15f -> 0f // Touch paused before release -> zero velocity
+            dt > 0.15f -> 0f
             else -> trackedVelocityY
         }
 
@@ -176,7 +179,7 @@ fun HomeAppDrawerContainer(
                     )
                 }
         ) {
-            // Layer 1: Home Screen (Fades out smoothly to 0 alpha as App Drawer opens)
+            // Layer 1: Home Screen
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -189,20 +192,20 @@ fun HomeAppDrawerContainer(
                     }
             ) {
                 HomeScreenView(
-                    wallpaperUri = "",
                     topPadding = topPadding,
                     bottomPadding = bottomPadding,
                     installedApps = installedApps,
                     favoritePackageNames = favoritePackageNames,
                     recentPackageNames = recentPackageNames,
-                    widgetsList = widgetsList,
-                    onSaveWidgets = onSaveWidgets,
+                    homeItems = homeItems,
+                    appWidgetHostManager = appWidgetHostManager,
+                    appIconCache = appIconCache,
+                    onSaveHomeItems = onSaveHomeItems,
+                    onRequestAddAppWidget = onRequestAddAppWidget,
                     onOpenAppDrawer = { animateToTarget(1f) },
                     onOpenSettings = onOpenSettings,
                     onLaunchApp = onLaunchApp,
-                    onCleanMemory = onCleanMemory,
-                    onLockScreenShortcut = onLockScreenShortcut,
-                    weatherService = weatherService,
+                    getDrawerProgress = { drawerProgress.value },
                     onInteractiveDragStart = { resetVelocityTracking() },
                     onInteractiveDrag = { deltaPx -> handleDragDelta(deltaPx) },
                     onInteractiveDragEnd = { velocityY -> handleDragEnd(velocityY) },
@@ -212,7 +215,7 @@ fun HomeAppDrawerContainer(
                 )
             }
 
-            // Layer 2: App Drawer (Slides up smoothly from bottom following gesture)
+            // Layer 2: App Drawer
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -230,6 +233,10 @@ fun HomeAppDrawerContainer(
                     favoritePackageNames = favoritePackageNames,
                     onLaunchApp = onLaunchApp,
                     onToggleFavorite = onToggleFavorite,
+                    onAddToHome = { pkg ->
+                        onAddAppToHomeFromDrawer(pkg)
+                        animateToTarget(0f)
+                    },
                     onBackToHome = { animateToTarget(0f) },
                     onOpenSettings = onOpenSettings,
                     onInteractiveDragStart = { resetVelocityTracking() },
@@ -240,4 +247,3 @@ fun HomeAppDrawerContainer(
         }
     }
 }
-

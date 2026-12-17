@@ -20,9 +20,19 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -39,9 +49,10 @@ fun AppDrawerGrid(
     favoritePackageNames: Set<String>,
     gridState: LazyGridState,
     bottomPadding: Dp,
+    selectedPackageForMenu: String? = null,
     colors: CustomLauncherColors = LocalCustomColors.current,
     onLaunchApp: (String) -> Unit,
-    onSelectAppForMenu: (AppInfo) -> Unit
+    onSelectAppForMenu: (AppDrawerMenuAnchor) -> Unit
 ) {
     if (filteredApps.isEmpty()) {
         Box(
@@ -79,6 +90,7 @@ fun AppDrawerGrid(
                 AppDrawerGridItem(
                     app = app,
                     isFavorite = isFav,
+                    isSelectedForMenu = selectedPackageForMenu == app.packageName,
                     colors = colors,
                     onLaunchApp = onLaunchApp,
                     onSelectAppForMenu = onSelectAppForMenu
@@ -93,20 +105,43 @@ fun AppDrawerGrid(
 fun AppDrawerGridItem(
     app: AppInfo,
     isFavorite: Boolean,
+    isSelectedForMenu: Boolean = false,
     colors: CustomLauncherColors = LocalCustomColors.current,
     onLaunchApp: (String) -> Unit,
-    onSelectAppForMenu: (AppInfo) -> Unit
+    onSelectAppForMenu: (AppDrawerMenuAnchor) -> Unit
 ) {
+    val haptic = LocalHapticFeedback.current
+    var itemBounds by remember(app.packageName) { mutableStateOf(Rect.Zero) }
+    var iconBounds by remember(app.packageName) { mutableStateOf(Rect.Zero) }
+
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .fillMaxWidth()
+            .alpha(if (isSelectedForMenu) 0.15f else 1f)
+            .onGloballyPositioned { coords ->
+                itemBounds = coords.boundsInWindow()
+            }
             .combinedClickable(
                 onClick = { onLaunchApp(app.packageName) },
-                onLongClick = { onSelectAppForMenu(app) }
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onSelectAppForMenu(
+                        AppDrawerMenuAnchor(
+                            app = app,
+                            itemBoundsInWindow = itemBounds,
+                            iconBoundsInWindow = if (iconBounds != Rect.Zero) iconBounds else itemBounds
+                        )
+                    )
+                }
             )
     ) {
-        Box(contentAlignment = Alignment.Center) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.onGloballyPositioned { coords ->
+                iconBounds = coords.boundsInWindow()
+            }
+        ) {
             AppIconBox(
                 iconBitmap = app.iconBitmap,
                 label = app.label,

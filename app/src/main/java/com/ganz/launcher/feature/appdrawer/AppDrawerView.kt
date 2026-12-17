@@ -1,9 +1,13 @@
 package com.ganz.launcher.feature.appdrawer
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,18 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.StarBorder
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -31,31 +24,28 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import com.ganz.launcher.core.design.theme.AppIconBox
-import com.ganz.launcher.core.design.theme.GlassCard
 import com.ganz.launcher.core.design.theme.LocalCustomColors
+import com.ganz.launcher.core.design.theme.backdropBlurCompat
 import com.ganz.launcher.core.platform.AppInfo
 import com.ganz.launcher.core.platform.PackageManagerHelper
 import com.ganz.launcher.feature.appdrawer.components.AlphabetIndexBar
 import com.ganz.launcher.feature.appdrawer.components.AppDrawerCategoryTabs
+import com.ganz.launcher.feature.appdrawer.components.AppDrawerContextMenuOverlay
 import com.ganz.launcher.feature.appdrawer.components.AppDrawerGrid
+import com.ganz.launcher.feature.appdrawer.components.AppDrawerMenuAnchor
 import com.ganz.launcher.feature.appdrawer.components.AppDrawerSearchBar
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -73,6 +63,7 @@ fun AppDrawerView(
     favoritePackageNames: Set<String>,
     onLaunchApp: (String) -> Unit,
     onToggleFavorite: (String) -> Unit,
+    onAddToHome: ((String) -> Unit)? = null,
     onBackToHome: () -> Unit,
     onOpenSettings: () -> Unit = {},
     onInteractiveDragStart: (() -> Unit)? = null,
@@ -86,7 +77,14 @@ fun AppDrawerView(
 
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf(AppCategory.SEMUA) }
-    var selectedAppForMenu by remember { mutableStateOf<AppInfo?>(null) }
+    var selectedMenuAnchor by remember { mutableStateOf<AppDrawerMenuAnchor?>(null) }
+
+    var drawerRootOffset by remember { mutableStateOf(Offset.Zero) }
+    var drawerContainerSize by remember { mutableStateOf(IntSize.Zero) }
+
+    BackHandler(enabled = selectedMenuAnchor != null) {
+        selectedMenuAnchor = null
+    }
 
     val filteredApps = remember(installedApps, favoritePackageNames, searchQuery, selectedCategory) {
         val query = searchQuery.trim().lowercase(Locale.ROOT)
@@ -103,7 +101,7 @@ fun AppDrawerView(
 
             if (isQueryBlank) true else {
                 app.label.lowercase(Locale.ROOT).contains(query) ||
-                        app.packageName.lowercase(Locale.ROOT).contains(query)
+                    app.packageName.lowercase(Locale.ROOT).contains(query)
             }
         }
     }
@@ -135,8 +133,8 @@ fun AppDrawerView(
         }
     }
 
-    val onSelectAppLambda: (AppInfo) -> Unit = remember {
-        { app -> selectedAppForMenu = app }
+    val onSelectAppLambda: (AppDrawerMenuAnchor) -> Unit = remember {
+        { anchor -> selectedMenuAnchor = anchor }
     }
 
     val isAtTop by remember {
@@ -145,11 +143,20 @@ fun AppDrawerView(
         }
     }
 
-    val nestedScrollConnection = remember(onBackToHome, onInteractiveDragStart, onInteractiveDrag, onInteractiveDragEnd) {
+    val isMenuOpen = selectedMenuAnchor != null
+
+    val nestedScrollConnection = remember(
+        onBackToHome,
+        onInteractiveDragStart,
+        onInteractiveDrag,
+        onInteractiveDragEnd,
+        isMenuOpen
+    ) {
         object : NestedScrollConnection {
             private var isDraggingDrawer = false
 
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (isMenuOpen) return Offset.Zero
                 if (source == NestedScrollSource.UserInput) {
                     if (isAtTop && available.y > 0f && !isDraggingDrawer) {
                         isDraggingDrawer = true
@@ -197,245 +204,144 @@ fun AppDrawerView(
         }
     }
 
+    val backdropBlurRadius by animateDpAsState(
+        targetValue = if (isMenuOpen) 18.dp else 0.dp,
+        animationSpec = tween(durationMillis = 220),
+        label = "drawer_context_menu_blur"
+    )
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.mainBackground.copy(alpha = 0.70f))
-            .nestedScroll(nestedScrollConnection)
+            .onGloballyPositioned { coords ->
+                drawerRootOffset = coords.positionInWindow()
+                drawerContainerSize = coords.size
+            }
     ) {
-        Column(
+        // Main App Drawer Content Layer (smoothly blurs when long-press menu opens)
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = topPadding + 12.dp)
+                .backdropBlurCompat(backdropBlurRadius)
+                .background(colors.mainBackground.copy(alpha = 0.70f))
+                .nestedScroll(nestedScrollConnection)
         ) {
-            Box(
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .pointerInput(Unit) {
-                        detectVerticalDragGestures(
-                            onDragStart = {
-                                onInteractiveDragStart?.invoke()
-                            },
-                            onVerticalDrag = { change, dragAmount ->
-                                change.consume()
-                                onInteractiveDrag?.invoke(dragAmount)
-                            },
-                            onDragEnd = {
-                                onInteractiveDragEnd?.invoke(0f)
-                            },
-                            onDragCancel = {
-                                onInteractiveDragEnd?.invoke(0f)
-                            }
+                    .fillMaxSize()
+                    .padding(top = topPadding + 12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pointerInput(isMenuOpen) {
+                            if (isMenuOpen) return@pointerInput
+                            detectVerticalDragGestures(
+                                onDragStart = {
+                                    onInteractiveDragStart?.invoke()
+                                },
+                                onVerticalDrag = { change, dragAmount ->
+                                    change.consume()
+                                    onInteractiveDrag?.invoke(dragAmount)
+                                },
+                                onDragEnd = {
+                                    onInteractiveDragEnd?.invoke(0f)
+                                },
+                                onDragCancel = {
+                                    onInteractiveDragEnd?.invoke(0f)
+                                }
+                            )
+                        }
+                ) {
+                    Column {
+                        AppDrawerSearchBar(
+                            searchQuery = searchQuery,
+                            onSearchQueryChange = { searchQuery = it },
+                            onOpenSettings = onOpenSettings
+                        )
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        AppDrawerCategoryTabs(
+                            selectedCategory = selectedCategory,
+                            onCategorySelected = { selectedCategory = it }
                         )
                     }
-            ) {
-                Column {
-                    AppDrawerSearchBar(
-                        searchQuery = searchQuery,
-                        onSearchQueryChange = { searchQuery = it },
-                        onOpenSettings = onOpenSettings
-                    )
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    AppDrawerCategoryTabs(
-                        selectedCategory = selectedCategory,
-                        onCategorySelected = { selectedCategory = it }
-                    )
                 }
-            }
 
-            Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-            ) {
-                Box(modifier = Modifier.weight(1f)) {
-                    AppDrawerGrid(
-                        filteredApps = filteredApps,
-                        favoritePackageNames = favoritePackageNames,
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                ) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        AppDrawerGrid(
+                            filteredApps = filteredApps,
+                            favoritePackageNames = favoritePackageNames,
+                            gridState = gridState,
+                            bottomPadding = bottomPadding,
+                            selectedPackageForMenu = selectedMenuAnchor?.app?.packageName,
+                            colors = colors,
+                            onLaunchApp = onLaunchApp,
+                            onSelectAppForMenu = onSelectAppLambda
+                        )
+                    }
+
+                    AlphabetIndexBar(
+                        alphabetList = alphabetList,
                         gridState = gridState,
+                        filteredApps = filteredApps,
                         bottomPadding = bottomPadding,
                         colors = colors,
-                        onLaunchApp = onLaunchApp,
-                        onSelectAppForMenu = onSelectAppLambda
+                        onLetterSelected = onLetterClickLambda
                     )
                 }
-
-                AlphabetIndexBar(
-                    alphabetList = alphabetList,
-                    gridState = gridState,
-                    filteredApps = filteredApps,
-                    bottomPadding = bottomPadding,
-                    colors = colors,
-                    onLetterSelected = onLetterClickLambda
-                )
             }
         }
 
-        selectedAppForMenu?.let { app ->
-            val isFav = favoritePackageNames.contains(app.packageName)
-            Dialog(
-                onDismissRequest = { selectedAppForMenu = null }
-            ) {
-                GlassCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    cornerRadius = 24.dp
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            AppIconBox(
-                                iconBitmap = app.iconBitmap,
-                                label = app.label,
-                                modifier = Modifier.size(38.dp),
-                                shape = RoundedCornerShape(10.dp),
-                                contentPadding = 4.dp,
-                                fallbackFontSize = 16.sp
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                text = app.label,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 18.sp,
-                                color = colors.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+        // Anchored Blurred Context Menu Overlay (appears beside/below the selected app)
+        AnimatedVisibility(
+            visible = selectedMenuAnchor != null,
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(140))
+        ) {
+            selectedMenuAnchor?.let { anchor ->
+                val app = anchor.app
+                val isFav = favoritePackageNames.contains(app.packageName)
 
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(colors.glassPanel.copy(alpha = 0.5f))
-                                .clickable {
-                                    selectedAppForMenu = null
-                                    onLaunchApp(app.packageName)
-                                }
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.PlayArrow,
-                                contentDescription = "Buka",
-                                tint = colors.electricBlue,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                text = "Buka Aplikasi",
-                                color = colors.textPrimary,
-                                fontWeight = FontWeight.Medium
-                            )
+                AppDrawerContextMenuOverlay(
+                    anchor = anchor,
+                    drawerRootOffsetInWindow = drawerRootOffset,
+                    drawerContainerSize = drawerContainerSize,
+                    topPadding = topPadding,
+                    bottomPadding = bottomPadding,
+                    isFavorite = isFav,
+                    onDismiss = { selectedMenuAnchor = null },
+                    onLaunchApp = {
+                        selectedMenuAnchor = null
+                        onLaunchApp(app.packageName)
+                    },
+                    onAddToHome = onAddToHome?.let { addCallback ->
+                        {
+                            selectedMenuAnchor = null
+                            addCallback(app.packageName)
                         }
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(colors.glassPanel.copy(alpha = 0.5f))
-                                .clickable {
-                                    selectedAppForMenu = null
-                                    onToggleFavorite(app.packageName)
-                                }
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = if (isFav) Icons.Default.StarBorder else Icons.Default.Star,
-                                contentDescription = "Favorit",
-                                tint = colors.primaryViolet,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                text = if (isFav) "Hapus dari Favorit" else "Tambah ke Favorit",
-                                color = colors.textPrimary,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(colors.glassPanel.copy(alpha = 0.5f))
-                                .clickable {
-                                    selectedAppForMenu = null
-                                    PackageManagerHelper.openAppDetails(context, app.packageName)
-                                }
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Info,
-                                contentDescription = "Detail",
-                                tint = colors.accentCyan,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                text = "Detail Aplikasi",
-                                color = colors.textPrimary,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xFFFF5252).copy(alpha = 0.2f))
-                                .clickable {
-                                    selectedAppForMenu = null
-                                    PackageManagerHelper.uninstallApp(context, app.packageName)
-                                }
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Delete,
-                                contentDescription = "Copot",
-                                tint = Color(0xFFFF5252),
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                text = "Copot Pemasangan",
-                                color = Color(0xFFFF5252),
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { selectedAppForMenu = null }
-                                .padding(vertical = 8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "Tutup",
-                                color = colors.textSecondary,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
+                    },
+                    onToggleFavorite = {
+                        selectedMenuAnchor = null
+                        onToggleFavorite(app.packageName)
+                    },
+                    onOpenDetails = {
+                        selectedMenuAnchor = null
+                        PackageManagerHelper.openAppDetails(context, app.packageName)
+                    },
+                    onUninstall = {
+                        selectedMenuAnchor = null
+                        PackageManagerHelper.uninstallApp(context, app.packageName)
                     }
-                }
+                )
             }
         }
     }

@@ -1,22 +1,25 @@
 package com.ganz.launcher
 
+import android.annotation.SuppressLint
+import android.app.Activity
 import android.app.WallpaperManager
-import android.app.admin.DevicePolicyManager
 import android.content.BroadcastReceiver
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ActivityInfo
 import android.graphics.Color as AndroidColor
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
@@ -35,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.lifecycleScope
 import com.ganz.launcher.core.design.theme.CustomLauncherColors
 import com.ganz.launcher.core.design.theme.DarkGlassPanel
 import com.ganz.launcher.core.design.theme.DarkMainBackground
@@ -46,15 +50,18 @@ import com.ganz.launcher.core.design.theme.TextPrimary
 import com.ganz.launcher.core.design.theme.TextSecondary
 import com.ganz.launcher.core.design.theme.parseColorSafely
 import com.ganz.launcher.core.platform.AppInfo
-import com.ganz.launcher.core.platform.LauncherAdminReceiver
+import com.ganz.launcher.core.platform.AppWidgetHostManager
+import com.ganz.launcher.core.platform.InstalledWidgetOption
 import com.ganz.launcher.core.platform.PackageManagerHelper
 import com.ganz.launcher.data.LauncherThemeSettings
 import com.ganz.launcher.data.repository.LauncherRepository
 import com.ganz.launcher.feature.home.HomeAppDrawerContainer
+import com.ganz.launcher.feature.home.HomeWorkspaceMutations
+import com.ganz.launcher.feature.home.model.HomeWorkspaceItem
 import com.ganz.launcher.feature.lockscreen.LockScreenView
 import com.ganz.launcher.feature.settings.SettingsView
-import com.ganz.launcher.feature.weather.WeatherService
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -67,9 +74,42 @@ class MainActivity : ComponentActivity() {
         const val SCREEN_SETTINGS = 3
     }
 
+    private data class PendingWidgetRequest(
+        val appWidgetId: Int,
+        val option: InstalledWidgetOption,
+        val targetPageIndex: Int
+    )
+
     private lateinit var repository: LauncherRepository
-    private lateinit var weatherService: WeatherService
+    private lateinit var appWidgetHostManager: AppWidgetHostManager
     private val currentScreenState = mutableIntStateOf(SCREEN_HOME)
+    private var pendingWidgetRequest: PendingWidgetRequest? = null
+
+    private val bindWidgetLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val pending = pendingWidgetRequest ?: return@registerForActivityResult
+        if (result.resultCode == Activity.RESULT_OK) {
+            completeOrConfigurePendingWidget(pending)
+        } else {
+            appWidgetHostManager.deleteAppWidgetId(pending.appWidgetId)
+            pendingWidgetRequest = null
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (::appWidgetHostManager.isInitialized) {
+            appWidgetHostManager.startListening()
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (::appWidgetHostManager.isInitialized) {
+            appWidgetHostManager.stopListening()
+        }
+    }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -77,13 +117,85 @@ class MainActivity : ComponentActivity() {
         currentScreenState.intValue = SCREEN_HOME
     }
 
+    @Deprecated("Required by AppWidgetHost.startAppWidgetConfigureActivityForResult")
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == AppWidgetHostManager.REQUEST_CONFIGURE_APPWIDGET) {
+            val pending = pendingWidgetRequest ?: return
+            pendingWidgetRequest = null
+            if (resultCode == Activity.RESULT_OK) {
+                persistAddedWidget(pending)
+            } else {
+                appWidgetHostManager.deleteAppWidgetId(pending.appWidgetId)
+            }
+        }
+    }
+
+    private fun startAddAppWidgetFlow(option: InstalledWidgetOption, targetPageIndex: Int) {
+        val appWidgetId = appWidgetHostManager.allocateAppWidgetId()
+        val pending = PendingWidgetRequest(
+            appWidgetId = appWidgetId,
+            option = option,
+            targetPageIndex = targetPageIndex
+        )
+        pendingWidgetRequest = pending
+
+        val allowed = appWidgetHostManager.bindAppWidgetIdIfAllowed(appWidgetId, option.providerInfo)
+        if (allowed) {
+            completeOrConfigurePendingWidget(pending)
+        } else {
+            try {
+                bindWidgetLauncher.launch(
+                    appWidgetHostManager.createBindIntent(appWidgetId, option.providerInfo)
+                )
+            } catch (e: Exception) {
+                appWidgetHostManager.deleteAppWidgetId(appWidgetId)
+                pendingWidgetRequest = null
+                Toast.makeText(this, "Gagal meminta izin widget", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun completeOrConfigurePendingWidget(pending: PendingWidgetRequest) {
+        if (appWidgetHostManager.requiresConfiguration(pending.option.providerInfo)) {
+            val launched = appWidgetHostManager.startConfigureActivity(this, pending.appWidgetId)
+            if (!launched) {
+                pendingWidgetRequest = null
+                persistAddedWidget(pending)
+            }
+        } else {
+            pendingWidgetRequest = null
+            persistAddedWidget(pending)
+        }
+    }
+
+    private fun persistAddedWidget(pending: PendingWidgetRequest) {
+        lifecycleScope.launch {
+            val currentItems = repository.homeItemsFlow.first()
+            val updated = HomeWorkspaceMutations.addAppWidget(
+                currentItems = currentItems,
+                appWidgetId = pending.appWidgetId,
+                componentName = pending.option.componentName,
+                widgetLabel = pending.option.widgetLabel,
+                colSpan = pending.option.suggestedColSpan,
+                rowSpan = pending.option.suggestedRowSpan,
+                pageIndex = pending.targetPageIndex
+            )
+            repository.saveHomeItems(updated)
+        }
+    }
+
+    @SuppressLint("SourceLockedOrientationActivity")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         enableEdgeToEdge()
 
         val appContainer = com.ganz.launcher.di.AppContainerProvider.getContainer(applicationContext)
         repository = appContainer.repository
-        weatherService = appContainer.weatherService
+        appWidgetHostManager = appContainer.appWidgetHostManager
+        appWidgetHostManager.startListening()
 
         setContent {
             val scope = rememberCoroutineScope()
@@ -102,7 +214,7 @@ class MainActivity : ComponentActivity() {
             val themeSettings by repository.themeSettingsFlow.collectAsState(initial = LauncherThemeSettings())
             val favorites by repository.favoritesFlow.collectAsState(initial = emptySet())
             val recents by repository.recentsFlow.collectAsState(initial = emptyList())
-            val widgetsList by repository.widgetsFlow.collectAsState(initial = emptyList())
+            val homeItems by repository.homeItemsFlow.collectAsState(initial = emptyList<HomeWorkspaceItem>())
 
             val customColors = remember(themeSettings) {
                 CustomLauncherColors(
@@ -159,7 +271,6 @@ class MainActivity : ComponentActivity() {
                         installedApps = apps
                     }
                 }
-                weatherService.updateLocationAndWeather(applicationContext)
             }
 
             DisposableEffect(Unit) {
@@ -179,7 +290,7 @@ class MainActivity : ComponentActivity() {
                     addAction(Intent.ACTION_PACKAGE_CHANGED)
                     addDataScheme("package")
                 }
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
                 } else {
                     registerReceiver(receiver, filter)
@@ -267,9 +378,24 @@ class MainActivity : ComponentActivity() {
                                 installedApps = installedApps,
                                 favoritePackageNames = favorites,
                                 recentPackageNames = recents,
-                                widgetsList = widgetsList,
-                                onSaveWidgets = { list ->
-                                    scope.launch { repository.saveWidgets(list) }
+                                homeItems = homeItems,
+                                appWidgetHostManager = appWidgetHostManager,
+                                appIconCache = appContainer.appIconCache,
+                                onSaveHomeItems = { updatedItems ->
+                                    scope.launch { repository.saveHomeItems(updatedItems) }
+                                },
+                                onRequestAddAppWidget = { option, targetPage ->
+                                    startAddAppWidgetFlow(option, targetPage)
+                                },
+                                onAddAppToHomeFromDrawer = { pkg ->
+                                    scope.launch {
+                                        val updated = HomeWorkspaceMutations.addAppsToPage(
+                                            currentItems = homeItems,
+                                            packages = listOf(pkg),
+                                            pageIndex = 0
+                                        )
+                                        repository.saveHomeItems(updated)
+                                    }
                                 },
                                 isAppDrawerRequested = currentScreen == SCREEN_APPDRAWER,
                                 onOpenSettings = { currentScreen = SCREEN_SETTINGS },
@@ -286,15 +412,6 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                 },
-                                onCleanMemory = {
-                                    PackageManagerHelper.cleanLauncherMemory(this@MainActivity)
-                                },
-                                onLockScreenShortcut = {
-                                    lockScreenOrSimulate {
-                                        currentScreen = SCREEN_LOCK
-                                    }
-                                },
-                                weatherService = weatherService,
                                 onAppDrawerStateChanged = { isOpen ->
                                     currentScreen = if (isOpen) SCREEN_APPDRAWER else SCREEN_HOME
                                 }
@@ -332,32 +449,6 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
-            }
-        }
-    }
-
-    private fun lockScreenOrSimulate(onSimulate: () -> Unit) {
-        val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
-        val comp = ComponentName(this, LauncherAdminReceiver::class.java)
-
-        if (dpm != null && dpm.isAdminActive(comp)) {
-            try {
-                dpm.lockNow()
-            } catch (e: Exception) {
-                onSimulate()
-            }
-        } else {
-            try {
-                val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
-                    putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, comp)
-                    putExtra(
-                        DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                        "Aktifkan izin ini untuk mengunci layar menggunakan shortcut Kunci Layar."
-                    )
-                }
-                startActivity(intent)
-            } catch (e: Exception) {
-                onSimulate()
             }
         }
     }

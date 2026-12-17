@@ -30,10 +30,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -41,14 +42,12 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
-import com.ganz.launcher.R
 import kotlin.math.roundToInt
 
 val LocalBlurredWallpaper = staticCompositionLocalOf<ImageBitmap?> { null }
@@ -346,6 +345,138 @@ fun AppIconBox(
                 fontSize = fallbackFontSize
             )
         }
+    }
+}
+
+/**
+ * Applies hardware RenderEffect blur on Android 12+ (API 31+) with safe no-op fallback on older versions.
+ */
+fun Modifier.backdropBlurCompat(radius: Dp): Modifier {
+    return if (radius > 0.dp && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+        this.blur(radius = radius, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+    } else {
+        this
+    }
+}
+
+/**
+ * Sleek modern frosted-glass blur surface that preserves the active GABUT launcher theme colors.
+ */
+@Composable
+fun ModernBlurPanel(
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 24.dp,
+    tintAlpha: Float = 0.56f,
+    highlightBorder: Boolean = false,
+    accentColor: Color = LocalCustomColors.current.primaryViolet,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val colors = LocalCustomColors.current
+    val shape = RoundedCornerShape(cornerRadius)
+    val blurredWallpaper = LocalBlurredWallpaper.current
+
+    Box(
+        modifier = modifier
+            .shadow(
+                elevation = if (highlightBorder) 20.dp else 12.dp,
+                shape = shape,
+                ambientColor = accentColor.copy(alpha = if (highlightBorder) 0.45f else 0.25f),
+                spotColor = colors.electricBlue.copy(alpha = if (highlightBorder) 0.50f else 0.30f)
+            )
+            .clip(shape)
+    ) {
+        if (blurredWallpaper != null) {
+            Image(
+                bitmap = blurredWallpaper,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize()
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.16f),
+                            colors.glassPanel.copy(alpha = tintAlpha),
+                            colors.secondaryBackground.copy(alpha = (tintAlpha + 0.18f).coerceAtMost(0.92f))
+                        )
+                    )
+                )
+        )
+
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .border(
+                    width = if (highlightBorder) 1.5.dp else 1.dp,
+                    brush = Brush.linearGradient(
+                        colors = if (highlightBorder) {
+                            listOf(
+                                colors.accentCyan.copy(alpha = 0.90f),
+                                accentColor.copy(alpha = 0.85f),
+                                colors.electricBlue.copy(alpha = 0.80f)
+                            )
+                        } else {
+                            listOf(
+                                Color.White.copy(alpha = 0.45f),
+                                colors.glassBorder.copy(alpha = 0.28f),
+                                Color.White.copy(alpha = 0.14f),
+                                Color.White.copy(alpha = 0.35f)
+                            )
+                        }
+                    ),
+                    shape = shape
+                )
+        )
+
+        content()
+    }
+}
+
+@Composable
+fun GlassActionPill(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 18.dp,
+    accentColor: Color = Color.Unspecified,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val colors = LocalCustomColors.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.94f else 1f,
+        animationSpec = tween(durationMillis = 120),
+        label = "glass_pill_scale"
+    )
+    val effectiveAccent = if (accentColor != Color.Unspecified) accentColor else colors.primaryViolet
+    val isTinted = accentColor != Color.Unspecified
+
+    ModernBlurPanel(
+        modifier = modifier
+            .scale(scale)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            ),
+        cornerRadius = cornerRadius,
+        tintAlpha = if (isTinted) 0.38f else 0.54f,
+        highlightBorder = isTinted,
+        accentColor = effectiveAccent
+    ) {
+        if (isTinted) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(effectiveAccent.copy(alpha = 0.28f))
+            )
+        }
+        content()
     }
 }
 

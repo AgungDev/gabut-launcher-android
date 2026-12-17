@@ -10,11 +10,13 @@ import com.ganz.launcher.core.design.widget.WidgetSize
 import com.ganz.launcher.core.design.widget.WidgetType
 import com.ganz.launcher.data.LauncherThemeSettings
 import com.ganz.launcher.data.db.LauncherDatabase
-import com.ganz.launcher.data.db.entity.DockAppEntity
 import com.ganz.launcher.data.db.entity.FavoriteAppEntity
+import com.ganz.launcher.data.db.entity.HomeItemEntity
 import com.ganz.launcher.data.db.entity.RecentAppEntity
 import com.ganz.launcher.data.db.entity.ThemeSettingsEntity
 import com.ganz.launcher.data.db.entity.WidgetConfigEntity
+import com.ganz.launcher.feature.home.model.HomeItemType
+import com.ganz.launcher.feature.home.model.HomeWorkspaceItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -24,17 +26,6 @@ class LauncherRepositoryImpl(
     private val context: Context,
     private val database: LauncherDatabase
 ) : LauncherRepository {
-
-    private val defaultWidgets = listOf(
-        LauncherWidgetInfo("w1", WidgetType.CLOCK_DATE, WidgetSize.MEDIUM, 1),
-        LauncherWidgetInfo("w2", WidgetType.WEATHER, WidgetSize.SMALL, 1),
-        LauncherWidgetInfo("w3", WidgetType.SEARCH_BAR, WidgetSize.FULL, 1),
-        LauncherWidgetInfo("w4", WidgetType.FAVORITES, WidgetSize.MEDIUM, 1),
-        LauncherWidgetInfo("w5", WidgetType.SHORTCUTS, WidgetSize.SMALL, 1),
-        LauncherWidgetInfo("w6", WidgetType.RECENTS, WidgetSize.FULL, 1),
-        LauncherWidgetInfo("w7", WidgetType.PERFORMANCE, WidgetSize.FULL, 0),
-        LauncherWidgetInfo("w8", WidgetType.FAVORITES, WidgetSize.FULL, 2)
-    )
 
     override val themeSettingsFlow: Flow<LauncherThemeSettings> =
         database.settingsDao().getThemeSettings().map { entity ->
@@ -87,22 +78,23 @@ class LauncherRepositoryImpl(
 
     override val widgetsFlow: Flow<List<LauncherWidgetInfo>> =
         database.widgetConfigDao().getWidgetConfigs().map { list ->
-            if (list.isEmpty()) {
-                defaultWidgets
-            } else {
-                list.mapNotNull { entity ->
-                    try {
-                        LauncherWidgetInfo(
-                            id = entity.widgetId,
-                            type = WidgetType.valueOf(entity.widgetType),
-                            size = WidgetSize.valueOf(entity.widgetSize),
-                            pageIndex = entity.pageIndex
-                        )
-                    } catch (e: Exception) {
-                        null
-                    }
+            list.mapNotNull { entity ->
+                try {
+                    LauncherWidgetInfo(
+                        id = entity.widgetId,
+                        type = WidgetType.valueOf(entity.widgetType),
+                        size = WidgetSize.valueOf(entity.widgetSize),
+                        pageIndex = entity.pageIndex
+                    )
+                } catch (e: Exception) {
+                    null
                 }
             }
+        }
+
+    override val homeItemsFlow: Flow<List<HomeWorkspaceItem>> =
+        database.homeItemDao().getHomeItems().map { entities ->
+            entities.mapNotNull { entity -> entity.toDomainModel() }
         }
 
     override suspend fun saveWidgets(widgets: List<LauncherWidgetInfo>) {
@@ -118,6 +110,28 @@ class LauncherRepositoryImpl(
             }
             database.widgetConfigDao().clearAll()
             database.widgetConfigDao().saveWidgetConfigs(entities)
+        }
+    }
+
+    override suspend fun saveHomeItems(items: List<HomeWorkspaceItem>) {
+        withContext(Dispatchers.IO) {
+            val entities = items.mapIndexed { index, item ->
+                item.copy(orderIndex = index).toEntity()
+            }
+            database.homeItemDao().clearAll()
+            database.homeItemDao().upsertAll(entities)
+        }
+    }
+
+    override suspend fun upsertHomeItem(item: HomeWorkspaceItem) {
+        withContext(Dispatchers.IO) {
+            database.homeItemDao().upsertHomeItem(item.toEntity())
+        }
+    }
+
+    override suspend fun deleteHomeItem(id: String) {
+        withContext(Dispatchers.IO) {
+            database.homeItemDao().deleteById(id)
         }
     }
 
@@ -329,5 +343,53 @@ class LauncherRepositoryImpl(
             return defaultSettings
         }
         return current
+    }
+
+    private fun HomeItemEntity.toDomainModel(): HomeWorkspaceItem? {
+        val parsedType = try {
+            HomeItemType.valueOf(itemType)
+        } catch (e: Exception) {
+            return null
+        }
+        val pkgs = if (folderPackagesCsv.isBlank()) {
+            emptyList()
+        } else {
+            folderPackagesCsv.split("|").filter { it.isNotBlank() }
+        }
+        return HomeWorkspaceItem(
+            id = id,
+            type = parsedType,
+            pageIndex = pageIndex.coerceAtLeast(0),
+            colSpan = colSpan.coerceIn(1, 6),
+            rowSpan = rowSpan.coerceIn(1, 4),
+            orderIndex = orderIndex,
+            gridCol = gridCol,
+            gridRow = gridRow,
+            packageName = packageName,
+            folderTitle = folderTitle,
+            folderPackages = pkgs,
+            appWidgetId = appWidgetId,
+            widgetProviderComponent = widgetProviderComponent,
+            widgetLabel = widgetLabel
+        )
+    }
+
+    private fun HomeWorkspaceItem.toEntity(): HomeItemEntity {
+        return HomeItemEntity(
+            id = id,
+            itemType = type.name,
+            pageIndex = pageIndex.coerceAtLeast(0),
+            colSpan = colSpan.coerceIn(1, 6),
+            rowSpan = rowSpan.coerceIn(1, 4),
+            orderIndex = orderIndex,
+            gridCol = gridCol,
+            gridRow = gridRow,
+            packageName = packageName,
+            folderTitle = folderTitle,
+            folderPackagesCsv = folderPackages.distinct().joinToString("|"),
+            appWidgetId = appWidgetId,
+            widgetProviderComponent = widgetProviderComponent,
+            widgetLabel = widgetLabel
+        )
     }
 }
