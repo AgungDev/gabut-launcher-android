@@ -25,7 +25,7 @@ class HomeWorkspaceTest {
             HomeWorkspaceItem(id = "w1", type = HomeItemType.APP_WIDGET, colSpan = 2, rowSpan = 2, orderIndex = 0),
             HomeWorkspaceItem(id = "a1", type = HomeItemType.APP, colSpan = 1, rowSpan = 1, orderIndex = 1, packageName = "pkg.a"),
             HomeWorkspaceItem(id = "a2", type = HomeItemType.APP, colSpan = 1, rowSpan = 1, orderIndex = 2, packageName = "pkg.b"),
-            HomeWorkspaceItem(id = "f1", type = HomeItemType.FOLDER, colSpan = 2, rowSpan = 1, orderIndex = 3, folderTitle = "Work"),
+            HomeWorkspaceItem(id = "f1", type = HomeItemType.FOLDER, colSpan = 2, rowSpan = 2, orderIndex = 3, folderTitle = "Work"),
             HomeWorkspaceItem(id = "w2", type = HomeItemType.APP_WIDGET, colSpan = 4, rowSpan = 2, orderIndex = 4)
         )
 
@@ -49,6 +49,9 @@ class HomeWorkspaceTest {
         val pF1 = placements.first { it.item.id == "f1" }
         assertEquals(2, pF1.col)
         assertEquals(1, pF1.row)
+        // All folders are strictly packed as 1x1 regardless of legacy persisted spans
+        assertEquals(1, pF1.colSpan)
+        assertEquals(1, pF1.rowSpan)
 
         val pW2 = placements.first { it.item.id == "w2" }
         assertEquals(0, pW2.col)
@@ -75,9 +78,14 @@ class HomeWorkspaceTest {
         items = HomeWorkspaceMutations.renameFolder(items, folder.id, "Komunikasi")
         assertEquals("Komunikasi", items.first { it.id == folder.id }.folderTitle)
 
+        // Folders are fixed at 1x1 and cannot be resized above 1x1
         items = HomeWorkspaceMutations.toggleFolderSize(items, folder.id)
-        assertEquals(2, items.first { it.id == folder.id }.colSpan)
-        assertEquals(2, items.first { it.id == folder.id }.rowSpan)
+        assertEquals(1, items.first { it.id == folder.id }.colSpan)
+        assertEquals(1, items.first { it.id == folder.id }.rowSpan)
+
+        items = HomeWorkspaceMutations.resizeItem(items, folder.id, newColSpan = 2, newRowSpan = 2, columns = 4)
+        assertEquals(1, items.first { it.id == folder.id }.colSpan)
+        assertEquals(1, items.first { it.id == folder.id }.rowSpan)
 
         items = HomeWorkspaceMutations.removeAppFromFolder(items, folder.id, "pkg.3")
         assertEquals(listOf("pkg.1"), items.first { it.id == folder.id }.folderPackages)

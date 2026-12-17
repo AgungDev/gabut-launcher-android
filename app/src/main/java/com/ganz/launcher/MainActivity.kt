@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -37,7 +36,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.ganz.launcher.core.design.theme.CustomLauncherColors
 import com.ganz.launcher.core.design.theme.DarkGlassPanel
@@ -60,6 +63,7 @@ import com.ganz.launcher.data.repository.LauncherRepository
 import com.ganz.launcher.feature.home.HomeAppDrawerContainer
 import com.ganz.launcher.feature.home.HomeWorkspaceMutations
 import com.ganz.launcher.feature.home.model.HomeWorkspaceItem
+import com.ganz.launcher.feature.home.widgets.lockscreen.AccessibilityDisclosureDialog
 import com.ganz.launcher.feature.lockscreen.LockScreenView
 import com.ganz.launcher.feature.settings.SettingsView
 import kotlinx.coroutines.Dispatchers
@@ -87,6 +91,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var lockScreenScheduler: LockScreenScheduler
     private val currentScreenState = mutableIntStateOf(SCREEN_HOME)
     private val isDeviceAdminActiveState = mutableStateOf(false)
+    private val showAccessibilityDisclosureState = mutableStateOf(false)
+    private val clearFocusSignalState = mutableIntStateOf(0)
     private var pendingWidgetRequest: PendingWidgetRequest? = null
     private var pendingLockSchedule: Pair<Int, Int>? = null
     private var pendingImmediateLock: Boolean = false
@@ -128,6 +134,8 @@ class MainActivity : ComponentActivity() {
 
     private fun requestLockPermission() {
         if (!lockScreenScheduler.isSupportedOnDevice()) {
+            pendingLockSchedule = null
+            pendingImmediateLock = false
             Toast.makeText(
                 this,
                 "Fitur Kunci Layar memerlukan minimal Android 9",
@@ -135,12 +143,23 @@ class MainActivity : ComponentActivity() {
             ).show()
             return
         }
+        showAccessibilityDisclosureState.value = true
+    }
+
+    private fun proceedToAccessibilitySettings() {
+        showAccessibilityDisclosureState.value = false
         Toast.makeText(
             this,
             "Aktifkan 'GABUT Auto Kunci Layar' di menu Aksesibilitas",
             Toast.LENGTH_LONG
         ).show()
         lockPermissionLauncher.launch(lockScreenScheduler.createEnableLockPermissionIntent())
+    }
+
+    private fun declineAccessibilityDisclosure() {
+        showAccessibilityDisclosureState.value = false
+        pendingLockSchedule = null
+        pendingImmediateLock = false
     }
 
     private val bindWidgetLauncher = registerForActivityResult(
@@ -162,12 +181,26 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun hideSoftKeyboard() {
+        currentFocus?.clearFocus()
+        WindowCompat.getInsetsController(window, window.decorView)
+            .hide(WindowInsetsCompat.Type.ime())
+        window.decorView.post {
+            currentFocus?.clearFocus()
+            WindowCompat.getInsetsController(window, window.decorView)
+                .hide(WindowInsetsCompat.Type.ime())
+        }
+        clearFocusSignalState.intValue++
+    }
+
     override fun onResume() {
         super.onResume()
         if (::lockScreenScheduler.isInitialized) {
             isDeviceAdminActiveState.value = lockScreenScheduler.isLockPermissionGranted()
             lockScreenScheduler.refreshState()
         }
+        // Never pop up the soft keyboard when returning from another app
+        hideSoftKeyboard()
     }
 
     override fun onStop() {
@@ -181,6 +214,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         currentScreenState.intValue = SCREEN_HOME
+        hideSoftKeyboard()
     }
 
     @Deprecated("Required by AppWidgetHost.startAppWidgetConfigureActivityForResult")
@@ -278,16 +312,27 @@ class MainActivity : ComponentActivity() {
 
             var currentScreen by remember { currentScreenState }
             val isDeviceAdminActive by remember { isDeviceAdminActiveState }
+            val showAccessibilityDisclosure by remember { showAccessibilityDisclosureState }
+            val clearFocusSignal by remember { clearFocusSignalState }
+            val focusManager = LocalFocusManager.current
+            val keyboardController = LocalSoftwareKeyboardController.current
             var installedApps by remember { mutableStateOf<List<AppInfo>>(emptyList()) }
 
-            val themeSettings by repository.themeSettingsFlow.collectAsState(initial = LauncherThemeSettings())
-            val favorites by repository.favoritesFlow.collectAsState(initial = emptySet())
+            LaunchedEffect(clearFocusSignal, currentScreen) {
+                if (currentScreen == SCREEN_HOME || clearFocusSignal > 0) {
+                    focusManager.clearFocus(force = true)
+                    keyboardController?.hide()
+                }
+            }
+
+            val themeSettings by repository.themeSettingsFlow.collectAsStateWithLifecycle(initialValue = LauncherThemeSettings())
+            val favorites by repository.favoritesFlow.collectAsStateWithLifecycle(initialValue = emptySet())
             val effectiveFavorites = remember(favorites, installedApps) {
                 PinnedFavorites.mergeFavoritePackages(favorites, installedApps)
             }
-            val recents by repository.recentsFlow.collectAsState(initial = emptyList())
-            val homeItems by repository.homeItemsFlow.collectAsState(initial = emptyList<HomeWorkspaceItem>())
-            val lockScheduleState by lockScreenScheduler.scheduleState.collectAsState()
+            val recents by repository.recentsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+            val homeItems by repository.homeItemsFlow.collectAsStateWithLifecycle(initialValue = emptyList<HomeWorkspaceItem>())
+            val lockScheduleState by lockScreenScheduler.scheduleState.collectAsStateWithLifecycle()
 
             val customColors = remember(themeSettings) {
                 CustomLauncherColors(
@@ -520,8 +565,15 @@ class MainActivity : ComponentActivity() {
                                     }
                                 },
                                 isAppDrawerRequested = currentScreen == SCREEN_APPDRAWER,
-                                onOpenSettings = { currentScreen = SCREEN_SETTINGS },
+                                onOpenSettings = {
+                                    focusManager.clearFocus(force = true)
+                                    keyboardController?.hide()
+                                    currentScreen = SCREEN_SETTINGS
+                                },
                                 onLaunchApp = { pkg ->
+                                    focusManager.clearFocus(force = true)
+                                    keyboardController?.hide()
+                                    hideSoftKeyboard()
                                     PackageManagerHelper.launchApp(this@MainActivity, pkg)
                                     scope.launch { repository.addRecentApp(pkg) }
                                 },
@@ -592,6 +644,13 @@ class MainActivity : ComponentActivity() {
                                 onBack = { currentScreen = SCREEN_HOME }
                             )
                         }
+                    }
+
+                    if (showAccessibilityDisclosure) {
+                        AccessibilityDisclosureDialog(
+                            onAccept = { proceedToAccessibilitySettings() },
+                            onDecline = { declineAccessibilityDisclosure() }
+                        )
                     }
                 }
             }

@@ -143,8 +143,8 @@ fun packGridItems(
 
     // 1. Place items that already have explicit (gridCol, gridRow) coordinates first
     for (item in pinned) {
-        val cSpan = item.colSpan.coerceIn(1, columns)
-        val rSpan = item.rowSpan.coerceIn(1, 4)
+        val cSpan = if (item.type == HomeItemType.FOLDER) 1 else item.colSpan.coerceIn(1, columns)
+        val rSpan = if (item.type == HomeItemType.FOLDER) 1 else item.rowSpan.coerceIn(1, 4)
         val desiredCol = item.gridCol.coerceIn(0, (columns - cSpan).coerceAtLeast(0))
         val desiredRow = item.gridRow.coerceAtLeast(0)
 
@@ -169,8 +169,8 @@ fun packGridItems(
 
     // 2. Pack newly added items into the earliest available empty slots
     for (item in unpinned) {
-        val cSpan = item.colSpan.coerceIn(1, columns)
-        val rSpan = item.rowSpan.coerceIn(1, 4)
+        val cSpan = if (item.type == HomeItemType.FOLDER) 1 else item.colSpan.coerceIn(1, columns)
+        val rSpan = if (item.type == HomeItemType.FOLDER) 1 else item.rowSpan.coerceIn(1, 4)
         val (placedRow, placedCol) = findFirstFreeSlot(cSpan, rSpan)
 
         markOccupied(placedRow, placedCol, cSpan, rSpan)

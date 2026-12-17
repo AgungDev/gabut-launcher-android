@@ -185,15 +185,6 @@ fun HomeItemActionDialog(
                                     onAddAppsToFolder()
                                 }
                             )
-                            ActionRowItem(
-                                icon = Icons.Default.AspectRatio,
-                                label = if (item.colSpan >= 2) "Ubah ke Ukuran 1×1" else "Perbesar ke Ukuran 2×2",
-                                tint = colors.electricBlue,
-                                onClick = {
-                                    onDismiss()
-                                    onResize()
-                                }
-                            )
                         }
 
                         HomeItemType.APP_WIDGET,

@@ -20,15 +20,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -42,6 +40,11 @@ import com.ganz.launcher.core.design.theme.AppIconBox
 import com.ganz.launcher.core.design.theme.CustomLauncherColors
 import com.ganz.launcher.core.design.theme.LocalCustomColors
 import com.ganz.launcher.core.platform.AppInfo
+
+private class AppItemBoundsHolder {
+    var itemBounds: Rect = Rect.Zero
+    var iconBounds: Rect = Rect.Zero
+}
 
 @Composable
 fun AppDrawerGrid(
@@ -68,6 +71,9 @@ fun AppDrawerGrid(
             )
         }
     } else {
+        // Hoist CompositionLocal lookup once outside the LazyVerticalGrid items scope
+        val haptic = LocalHapticFeedback.current
+
         LazyVerticalGrid(
             columns = GridCells.Fixed(4),
             state = gridState,
@@ -75,9 +81,9 @@ fun AppDrawerGrid(
                 .fillMaxSize(),
             contentPadding = PaddingValues(
                 start = 16.dp,
-                end = 16.dp,
+                end = 10.dp,
                 top = 8.dp,
-                bottom = bottomPadding + 24.dp
+                bottom = bottomPadding + 16.dp
             ),
             verticalArrangement = Arrangement.spacedBy(20.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -93,6 +99,7 @@ fun AppDrawerGrid(
                     isFavorite = isFav,
                     isSelectedForMenu = selectedPackageForMenu == app.packageName,
                     colors = colors,
+                    haptic = haptic,
                     onLaunchApp = onLaunchApp,
                     onSelectAppForMenu = onSelectAppForMenu
                 )
@@ -108,25 +115,27 @@ fun AppDrawerGridItem(
     isFavorite: Boolean,
     isSelectedForMenu: Boolean = false,
     colors: CustomLauncherColors = LocalCustomColors.current,
+    haptic: HapticFeedback = LocalHapticFeedback.current,
     onLaunchApp: (String) -> Unit,
     onSelectAppForMenu: (AppDrawerMenuAnchor) -> Unit
 ) {
-    val haptic = LocalHapticFeedback.current
-    var itemBounds by remember(app.packageName) { mutableStateOf(Rect.Zero) }
-    var iconBounds by remember(app.packageName) { mutableStateOf(Rect.Zero) }
+    // Plain non-observable holder avoids snapshot writes on every scroll layout pass
+    val boundsHolder = remember(app.packageName) { AppItemBoundsHolder() }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .fillMaxWidth()
-            .alpha(if (isSelectedForMenu) 0.15f else 1f)
+            .graphicsLayer { alpha = if (isSelectedForMenu) 0.15f else 1f }
             .onGloballyPositioned { coords ->
-                itemBounds = coords.boundsInWindow()
+                boundsHolder.itemBounds = coords.boundsInWindow()
             }
             .combinedClickable(
                 onClick = { onLaunchApp(app.packageName) },
                 onLongClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    val itemBounds = boundsHolder.itemBounds
+                    val iconBounds = boundsHolder.iconBounds
                     onSelectAppForMenu(
                         AppDrawerMenuAnchor(
                             app = app,
@@ -140,7 +149,7 @@ fun AppDrawerGridItem(
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier.onGloballyPositioned { coords ->
-                iconBounds = coords.boundsInWindow()
+                boundsHolder.iconBounds = coords.boundsInWindow()
             }
         ) {
             AppIconBox(

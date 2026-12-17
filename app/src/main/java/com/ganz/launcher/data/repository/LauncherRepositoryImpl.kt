@@ -140,7 +140,15 @@ class LauncherRepositoryImpl(
     override suspend fun seedDefaultGameFolderIfNeeded(installedApps: List<AppInfo>) {
         withContext(Dispatchers.IO) {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            if (prefs.getBoolean(KEY_GAME_FOLDER_SEEDED, false)) return@withContext
+            if (prefs.getBoolean(KEY_GAME_FOLDER_SEEDED, false)) {
+                val existingGameFolder = database.homeItemDao().getById(DEFAULT_GAME_FOLDER_ID)
+                if (existingGameFolder != null && (existingGameFolder.colSpan != 1 || existingGameFolder.rowSpan != 1)) {
+                    database.homeItemDao().upsertHomeItem(
+                        existingGameFolder.copy(colSpan = 1, rowSpan = 1)
+                    )
+                }
+                return@withContext
+            }
 
             val gamePackages = installedApps
                 .filter { it.isGameApp }
@@ -152,8 +160,8 @@ class LauncherRepositoryImpl(
                     id = DEFAULT_GAME_FOLDER_ID,
                     type = HomeItemType.FOLDER,
                     pageIndex = 1,
-                    colSpan = 2,
-                    rowSpan = 2,
+                    colSpan = 1,
+                    rowSpan = 1,
                     orderIndex = 0,
                     gridCol = 0,
                     gridRow = 0,
@@ -421,8 +429,8 @@ class LauncherRepositoryImpl(
             id = id,
             type = parsedType,
             pageIndex = pageIndex.coerceAtLeast(0),
-            colSpan = colSpan.coerceIn(1, 6),
-            rowSpan = rowSpan.coerceIn(1, 4),
+            colSpan = if (parsedType == HomeItemType.FOLDER) 1 else colSpan.coerceIn(1, 6),
+            rowSpan = if (parsedType == HomeItemType.FOLDER) 1 else rowSpan.coerceIn(1, 4),
             orderIndex = orderIndex,
             gridCol = gridCol,
             gridRow = gridRow,
@@ -440,8 +448,8 @@ class LauncherRepositoryImpl(
             id = id,
             itemType = type.name,
             pageIndex = pageIndex.coerceAtLeast(0),
-            colSpan = colSpan.coerceIn(1, 6),
-            rowSpan = rowSpan.coerceIn(1, 4),
+            colSpan = if (type == HomeItemType.FOLDER) 1 else colSpan.coerceIn(1, 6),
+            rowSpan = if (type == HomeItemType.FOLDER) 1 else rowSpan.coerceIn(1, 4),
             orderIndex = orderIndex,
             gridCol = gridCol,
             gridRow = gridRow,

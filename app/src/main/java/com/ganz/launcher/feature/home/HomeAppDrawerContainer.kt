@@ -8,18 +8,18 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ganz.launcher.core.design.theme.FuturisticBackground
@@ -33,6 +33,12 @@ import com.ganz.launcher.feature.appdrawer.AppDrawerView
 import com.ganz.launcher.feature.home.model.HomeWorkspaceItem
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+
+private class DrawerDragTracker {
+    var lastDragTimestamp: Long = 0L
+    var trackedVelocityY: Float = 0f
+    var isDragging: Boolean = false
+}
 
 @Composable
 fun HomeAppDrawerContainer(
@@ -67,6 +73,8 @@ fun HomeAppDrawerContainer(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val configuration = LocalConfiguration.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
 
     val screenHeightPx = with(density) { configuration.screenHeightDp.dp.toPx() }
 
@@ -87,15 +95,19 @@ fun HomeAppDrawerContainer(
         }
     }
 
-    var lastDragTimestamp by remember { mutableLongStateOf(0L) }
-    var trackedVelocityY by remember { mutableFloatStateOf(0f) }
+    val dragTracker = remember { DrawerDragTracker() }
 
     fun resetVelocityTracking() {
-        lastDragTimestamp = System.currentTimeMillis()
-        trackedVelocityY = 0f
+        dragTracker.isDragging = true
+        dragTracker.lastDragTimestamp = System.currentTimeMillis()
+        dragTracker.trackedVelocityY = 0f
     }
 
     fun animateToTarget(target: Float) {
+        if (target < 0.5f) {
+            focusManager.clearFocus(force = true)
+            keyboardController?.hide()
+        }
         scope.launch {
             drawerProgress.animateTo(
                 targetValue = target,
@@ -109,17 +121,18 @@ fun HomeAppDrawerContainer(
     }
 
     fun handleDragDelta(deltaPx: Float) {
+        dragTracker.isDragging = true
         val now = System.currentTimeMillis()
-        if (lastDragTimestamp > 0L) {
-            val dt = (now - lastDragTimestamp) / 1000f
+        if (dragTracker.lastDragTimestamp > 0L) {
+            val dt = (now - dragTracker.lastDragTimestamp) / 1000f
             if (dt in 0.001f..0.2f) {
                 val instantVelocity = deltaPx / dt
-                trackedVelocityY = trackedVelocityY * 0.3f + instantVelocity * 0.7f
+                dragTracker.trackedVelocityY = dragTracker.trackedVelocityY * 0.3f + instantVelocity * 0.7f
             } else if (dt > 0.2f) {
-                trackedVelocityY = 0f
+                dragTracker.trackedVelocityY = 0f
             }
         }
-        lastDragTimestamp = now
+        dragTracker.lastDragTimestamp = now
 
         val currentProgress = drawerProgress.value
         val progressDelta = -deltaPx / screenHeightPx
@@ -129,8 +142,8 @@ fun HomeAppDrawerContainer(
         }
     }
 
-    LaunchedEffect(drawerProgress.isRunning, drawerProgress.value) {
-        if (!drawerProgress.isRunning) {
+    LaunchedEffect(drawerProgress.isRunning) {
+        if (!drawerProgress.isRunning && !dragTracker.isDragging) {
             val current = drawerProgress.value
             if (current in 0.005f..0.995f) {
                 val target = if (current > 0.5f) 1f else 0f
@@ -148,12 +161,12 @@ fun HomeAppDrawerContainer(
 
     fun handleDragEnd(flingVelocityY: Float = 0f) {
         val now = System.currentTimeMillis()
-        val dt = if (lastDragTimestamp > 0L) (now - lastDragTimestamp) / 1000f else 1f
+        val dt = if (dragTracker.lastDragTimestamp > 0L) (now - dragTracker.lastDragTimestamp) / 1000f else 1f
 
         val effectiveVelocity = when {
             abs(flingVelocityY) > 100f -> flingVelocityY
             dt > 0.15f -> 0f
-            else -> trackedVelocityY
+            else -> dragTracker.trackedVelocityY
         }
 
         val current = drawerProgress.value
@@ -163,8 +176,10 @@ fun HomeAppDrawerContainer(
             else -> if (current > 0.5f) 1f else 0f
         }
 
+        dragTracker.isDragging = false
+        dragTracker.lastDragTimestamp = now
+        dragTracker.trackedVelocityY = 0f
         animateToTarget(target)
-        resetVelocityTracking()
     }
 
     FuturisticBackground(wallpaperUri = wallpaperUri) {
@@ -234,6 +249,10 @@ fun HomeAppDrawerContainer(
                 )
             }
 
+            val isDrawerVisible by remember(isAppDrawerRequested) {
+                derivedStateOf { isAppDrawerRequested || drawerProgress.targetValue > 0.5f }
+            }
+
             // Layer 2: App Drawer
             Box(
                 modifier = Modifier
@@ -248,6 +267,7 @@ fun HomeAppDrawerContainer(
                     wallpaperUri = "",
                     topPadding = topPadding,
                     bottomPadding = bottomPadding,
+                    isDrawerVisible = isDrawerVisible,
                     installedApps = installedApps,
                     favoritePackageNames = favoritePackageNames,
                     onLaunchApp = onLaunchApp,

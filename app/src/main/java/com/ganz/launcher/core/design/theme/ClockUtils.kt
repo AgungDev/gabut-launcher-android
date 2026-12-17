@@ -19,24 +19,34 @@ data class ClockState(
 
 @Composable
 fun rememberClockState(): ClockState {
-    var currentTime by remember { mutableStateOf(Date()) }
-
-    LaunchedEffect(Unit) {
-        while (true) {
-            currentTime = Date()
-            delay(1000L)
-        }
-    }
-
     val hourFormat = remember { SimpleDateFormat("HH", Locale.ROOT) }
     val minuteFormat = remember { SimpleDateFormat("mm", Locale.ROOT) }
     val dateFormat = remember { SimpleDateFormat("EEE, dd MMM yyyy", Locale.getDefault()) }
 
-    return remember(currentTime) {
-        ClockState(
-            hourString = hourFormat.format(currentTime),
-            minuteString = minuteFormat.format(currentTime),
-            dateString = dateFormat.format(currentTime)
+    fun readClock(nowMillis: Long): ClockState {
+        val date = Date(nowMillis)
+        return ClockState(
+            hourString = hourFormat.format(date),
+            minuteString = minuteFormat.format(date),
+            dateString = dateFormat.format(date)
         )
     }
+
+    var clockState by remember { mutableStateOf(readClock(System.currentTimeMillis())) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            val now = System.currentTimeMillis()
+            val next = readClock(now)
+            if (next != clockState) {
+                clockState = next
+            }
+            // Sleep precisely until the start of the next minute instead of waking every second
+            val millisIntoMinute = now % 60_000L
+            val delayMs = (60_000L - millisIntoMinute + 50L).coerceIn(250L, 60_050L)
+            delay(delayMs)
+        }
+    }
+
+    return clockState
 }

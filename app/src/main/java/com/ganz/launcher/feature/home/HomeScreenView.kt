@@ -425,11 +425,6 @@ fun HomeScreenView(
                                     )
                                 )
                             },
-                            onToggleFolderSize = { folder ->
-                                onSaveHomeItems(
-                                    HomeWorkspaceMutations.toggleFolderSize(homeItems, folder.id)
-                                )
-                            },
                             onRemoveItem = { item ->
                                 if (selectedResizeItemId == item.id) selectedResizeItemId = null
                                 if (openFolderId == item.id) openFolderId = null
@@ -560,9 +555,6 @@ fun HomeScreenView(
                     onRemoveAppFromFolder = { pkg ->
                         onSaveHomeItems(HomeWorkspaceMutations.removeAppFromFolder(homeItems, folder.id, pkg))
                     },
-                    onToggleFolderSize = {
-                        onSaveHomeItems(HomeWorkspaceMutations.toggleFolderSize(homeItems, folder.id))
-                    },
                     onDeleteFolder = {
                         openFolderId = null
                         onSaveHomeItems(HomeWorkspaceMutations.removeItem(homeItems, folder.id, appWidgetHostManager))
@@ -636,9 +628,6 @@ fun HomeScreenView(
             },
             onResize = {
                 when (item.type) {
-                    HomeItemType.FOLDER -> {
-                        onSaveHomeItems(HomeWorkspaceMutations.toggleFolderSize(homeItems, item.id))
-                    }
                     HomeItemType.APP_WIDGET,
                     HomeItemType.CLOCK_WIDGET,
                     HomeItemType.FAVORITES_WIDGET,
@@ -647,6 +636,7 @@ fun HomeScreenView(
                         selectedResizeItemId = item.id
                     }
                     HomeItemType.APP,
+                    HomeItemType.FOLDER,
                     HomeItemType.RECENTS_WIDGET -> Unit
                 }
             },

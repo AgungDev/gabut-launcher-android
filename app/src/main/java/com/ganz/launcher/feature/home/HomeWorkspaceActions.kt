@@ -139,11 +139,7 @@ object HomeWorkspaceMutations {
     ): List<HomeWorkspaceItem> {
         return currentItems.map { item ->
             if (item.id == folderId && item.type == HomeItemType.FOLDER) {
-                val isLarge = item.colSpan >= 2 && item.rowSpan >= 2
-                item.copy(
-                    colSpan = if (isLarge) 1 else 2,
-                    rowSpan = if (isLarge) 1 else 2
-                )
+                item.copy(colSpan = 1, rowSpan = 1)
             } else {
                 item
             }
@@ -279,8 +275,10 @@ object HomeWorkspaceMutations {
         columns: Int = 4
     ): List<HomeWorkspaceItem> {
         val target = currentItems.find { it.id == itemId } ?: return currentItems
-        // Recents widget is fixed at 4x1 and cannot be resized
-        if (target.type == HomeItemType.RECENTS_WIDGET) return currentItems
+        // Recents widget (4x1) and all folders (1x1) have fixed sizes and cannot be resized
+        if (target.type == HomeItemType.RECENTS_WIDGET || target.type == HomeItemType.FOLDER) {
+            return currentItems
+        }
 
         val safeColSpan = newColSpan.coerceIn(1, columns.coerceAtLeast(1))
         val safeRowSpan = newRowSpan.coerceIn(1, 4)

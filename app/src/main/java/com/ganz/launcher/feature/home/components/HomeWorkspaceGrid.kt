@@ -30,7 +30,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -78,6 +77,8 @@ private data class ActiveDragState(
     val hasMovedEnough: Boolean = false
 )
 
+private class FloatRef(var value: Float)
+
 @Composable
 fun HomeWorkspaceGrid(
     items: List<HomeWorkspaceItem>,
@@ -105,7 +106,6 @@ fun HomeWorkspaceGrid(
     onLongClickItem: (HomeWorkspaceItem) -> Unit,
     onSelectResizeItem: (HomeWorkspaceItem) -> Unit,
     onResizeItem: (HomeWorkspaceItem, Int, Int) -> Unit,
-    onToggleFolderSize: (HomeWorkspaceItem) -> Unit,
     onRemoveItem: (HomeWorkspaceItem) -> Unit,
     onQuickAddApp: () -> Unit,
     onQuickAddFolder: () -> Unit,
@@ -262,7 +262,7 @@ fun HomeWorkspaceGrid(
     }
 
     var activeDrag by remember { mutableStateOf<ActiveDragState?>(null) }
-    var measuredCellWidthPx by remember { mutableFloatStateOf(with(density) { gridSpec.cellWidth.toPx() }) }
+    val measuredCellWidthRef = remember { FloatRef(with(density) { gridSpec.cellWidth.toPx() }) }
 
     val hSpacePx = with(density) { gridSpec.horizontalSpacing.toPx() }
     val vSpacePx = with(density) { gridSpec.verticalSpacing.toPx() }
@@ -284,7 +284,8 @@ fun HomeWorkspaceGrid(
     )
 
     fun computeTargetCell(drag: ActiveDragState): Pair<Int, Int> {
-        val stepX = (measuredCellWidthPx + hSpacePx).coerceAtLeast(1f)
+        val cellWidthPx = measuredCellWidthRef.value
+        val stepX = (cellWidthPx + hSpacePx).coerceAtLeast(1f)
         val stepY = (cellHeightPx + vSpacePx).coerceAtLeast(1f)
         val originX = drag.placement.col * stepX
         val originY = drag.placement.row * stepY
@@ -333,13 +334,14 @@ fun HomeWorkspaceGrid(
         Box(modifier = Modifier.fillMaxWidth()) {
             // Subtle drop target grid slot preview while dragging an item
             activeDrag?.let { drag ->
+                val cellWidthPx = measuredCellWidthRef.value
                 val (previewCol, previewRow) = computeTargetCell(drag)
-                val stepX = measuredCellWidthPx + hSpacePx
+                val stepX = cellWidthPx + hSpacePx
                 val stepY = cellHeightPx + vSpacePx
                 val previewX = (previewCol * stepX).roundToInt()
                 val previewY = (previewRow * stepY).roundToInt()
                 val previewW = with(density) {
-                    (measuredCellWidthPx * drag.placement.colSpan + hSpacePx * (drag.placement.colSpan - 1))
+                    (cellWidthPx * drag.placement.colSpan + hSpacePx * (drag.placement.colSpan - 1))
                         .coerceAtLeast(1f).toDp()
                 }
                 val previewH = with(density) {
@@ -460,8 +462,6 @@ fun HomeWorkspaceGrid(
                                             iconSize = gridSpec.iconSize,
                                             isEditMode = isEditMode,
                                             onOpenFolder = { onOpenFolder(item) },
-                                            onLaunchDirectApp = onLaunchApp,
-                                            onToggleFolderSize = { onToggleFolderSize(item) },
                                             onRemove = { onRemoveItem(item) }
                                         )
                                     }
@@ -586,7 +586,7 @@ fun HomeWorkspaceGrid(
                 val totalWidth = constraints.maxWidth
                 val actualCellWidthPx = ((totalWidth - hSpacePx * (gridSpec.columns - 1)) / gridSpec.columns)
                     .coerceAtLeast(1f)
-                measuredCellWidthPx = actualCellWidthPx
+                measuredCellWidthRef.value = actualCellWidthPx
 
                 val placeables = measurables.mapIndexed { index, measurable ->
                     val p = placements[index]

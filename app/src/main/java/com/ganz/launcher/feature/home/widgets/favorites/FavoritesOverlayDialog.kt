@@ -164,7 +164,11 @@ fun FavoritesOverlayDialog(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        items(favoriteApps, key = { it.packageName }) { app ->
+                        items(
+                            items = favoriteApps,
+                            key = { it.packageName },
+                            contentType = { "favorite_app_item" }
+                        ) { app ->
                             Column(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(14.dp))

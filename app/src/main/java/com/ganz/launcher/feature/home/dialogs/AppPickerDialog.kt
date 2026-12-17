@@ -232,7 +232,11 @@ fun AppPickerDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(filteredApps, key = { it.packageName }) { app ->
+                    items(
+                        items = filteredApps,
+                        key = { it.packageName },
+                        contentType = { "app_picker_item" }
+                    ) { app ->
                         val isLocked = lockedPackages.contains(app.packageName)
                         val isSelected = isLocked || selectedPackages.contains(app.packageName)
                         Column(

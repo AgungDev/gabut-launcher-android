@@ -86,7 +86,7 @@ fun PerformanceWidget(
     var dragAccumX by remember(item.id, item.colSpan) { mutableFloatStateOf(0f) }
     var dragAccumY by remember(item.id, item.rowSpan) { mutableFloatStateOf(0f) }
 
-    var snapshot by remember { mutableStateOf(PerformanceMonitor.readSnapshot(context)) }
+    var snapshot by remember { mutableStateOf(DevicePerformanceSnapshot()) }
     var isCleaning by remember { mutableStateOf(false) }
     var justCleanedText by remember { mutableStateOf<String?>(null) }
 

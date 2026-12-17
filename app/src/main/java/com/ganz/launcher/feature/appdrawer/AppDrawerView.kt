@@ -12,11 +12,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -25,6 +30,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -34,11 +40,16 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.ganz.launcher.core.design.theme.LocalCustomColors
+import com.ganz.launcher.core.design.theme.ModernBlurPanel
 import com.ganz.launcher.core.design.theme.backdropBlurCompat
 import com.ganz.launcher.core.platform.AppInfo
 import com.ganz.launcher.core.platform.PackageManagerHelper
@@ -49,6 +60,8 @@ import com.ganz.launcher.feature.appdrawer.components.AppDrawerContextMenuOverla
 import com.ganz.launcher.feature.appdrawer.components.AppDrawerGrid
 import com.ganz.launcher.feature.appdrawer.components.AppDrawerMenuAnchor
 import com.ganz.launcher.feature.appdrawer.components.AppDrawerSearchBar
+import com.ganz.launcher.feature.appdrawer.components.resolveAlphabetTargetIndex
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -56,11 +69,17 @@ enum class AppCategory {
     SEMUA, FAVORIT, SISTEM, MEDIA
 }
 
+private class DrawerBoundsHolder {
+    var rootOffset: Offset = Offset.Zero
+    var containerSize: IntSize = IntSize.Zero
+}
+
 @Composable
 fun AppDrawerView(
     wallpaperUri: String = "",
     topPadding: Dp = 0.dp,
     bottomPadding: Dp = 0.dp,
+    isDrawerVisible: Boolean = true,
     installedApps: List<AppInfo>,
     favoritePackageNames: Set<String>,
     onLaunchApp: (String) -> Unit,
@@ -75,14 +94,37 @@ fun AppDrawerView(
     val context = LocalContext.current
     val colors = LocalCustomColors.current
     val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val gridState = rememberLazyGridState()
 
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf(AppCategory.SEMUA) }
     var selectedMenuAnchor by remember { mutableStateOf<AppDrawerMenuAnchor?>(null) }
+    var activeScrubLetter by remember { mutableStateOf<String?>(null) }
+    var alphabetScrollJob by remember { mutableStateOf<Job?>(null) }
 
-    var drawerRootOffset by remember { mutableStateOf(Offset.Zero) }
-    var drawerContainerSize by remember { mutableStateOf(IntSize.Zero) }
+    val effectiveBottomPadding = maxOf(
+        bottomPadding,
+        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    )
+
+    // Non-observable holder avoids recomposing AppDrawerView when layout coordinates shift during slide animation
+    val drawerBoundsHolder = remember { DrawerBoundsHolder() }
+
+    LaunchedEffect(isDrawerVisible) {
+        if (!isDrawerVisible) {
+            focusManager.clearFocus(force = true)
+            keyboardController?.hide()
+        }
+    }
+
+    val launchAppAndClearSearch: (String) -> Unit = { pkg ->
+        searchQuery = ""
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+        onLaunchApp(pkg)
+    }
 
     BackHandler(enabled = selectedMenuAnchor != null) {
         selectedMenuAnchor = null
@@ -136,12 +178,22 @@ fun AppDrawerView(
         listOf("#") + ('A'..'Z').map { it.toString() }
     }
 
-    val onLetterClickLambda: (String) -> Unit = remember(letterIndexMap) {
-        { char ->
-            val targetIndex = letterIndexMap[char] ?: -1
+    val onLetterSelectedLambda: (String, Boolean) -> Unit = remember(letterIndexMap, alphabetList, filteredApps.size) {
+        { char, isDragging ->
+            val targetIndex = resolveAlphabetTargetIndex(
+                letter = char,
+                alphabetList = alphabetList,
+                letterIndexMap = letterIndexMap,
+                itemCount = filteredApps.size
+            )
             if (targetIndex >= 0) {
-                scope.launch {
-                    gridState.animateScrollToItem(targetIndex)
+                alphabetScrollJob?.cancel()
+                alphabetScrollJob = scope.launch {
+                    if (isDragging) {
+                        gridState.scrollToItem(targetIndex)
+                    } else {
+                        gridState.animateScrollToItem(targetIndex)
+                    }
                 }
             }
         }
@@ -228,8 +280,8 @@ fun AppDrawerView(
         modifier = Modifier
             .fillMaxSize()
             .onGloballyPositioned { coords ->
-                drawerRootOffset = coords.positionInWindow()
-                drawerContainerSize = coords.size
+                drawerBoundsHolder.rootOffset = coords.positionInWindow()
+                drawerBoundsHolder.containerSize = coords.size
             }
     ) {
         // Main App Drawer Content Layer (smoothly blurs when long-press menu opens)
@@ -243,7 +295,7 @@ fun AppDrawerView(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(top = topPadding + 12.dp)
+                    .padding(top = topPadding + 12.dp, bottom = effectiveBottomPadding)
             ) {
                 Box(
                     modifier = Modifier
@@ -271,7 +323,8 @@ fun AppDrawerView(
                         AppDrawerSearchBar(
                             searchQuery = searchQuery,
                             onSearchQueryChange = { searchQuery = it },
-                            onOpenSettings = onOpenSettings
+                            onOpenSettings = onOpenSettings,
+                            enabled = isDrawerVisible
                         )
 
                         Spacer(modifier = Modifier.height(14.dp))
@@ -285,33 +338,69 @@ fun AppDrawerView(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                Row(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
                 ) {
-                    Box(modifier = Modifier.weight(1f)) {
-                        AppDrawerGrid(
-                            filteredApps = filteredApps,
-                            favoritePackageNames = favoritePackageNames,
+                    Row(
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            AppDrawerGrid(
+                                filteredApps = filteredApps,
+                                favoritePackageNames = favoritePackageNames,
+                                gridState = gridState,
+                                bottomPadding = 0.dp,
+                                categoryKey = selectedCategory.name,
+                                selectedPackageForMenu = selectedMenuAnchor?.app?.packageName,
+                                colors = colors,
+                                onLaunchApp = launchAppAndClearSearch,
+                                onSelectAppForMenu = onSelectAppLambda
+                            )
+                        }
+
+                        AlphabetIndexBar(
+                            alphabetList = alphabetList,
                             gridState = gridState,
-                            bottomPadding = bottomPadding,
-                            categoryKey = selectedCategory.name,
-                            selectedPackageForMenu = selectedMenuAnchor?.app?.packageName,
+                            filteredApps = filteredApps,
                             colors = colors,
-                            onLaunchApp = onLaunchApp,
-                            onSelectAppForMenu = onSelectAppLambda
+                            onLetterSelected = onLetterSelectedLambda,
+                            onScrubLetterChanged = { activeScrubLetter = it }
                         )
                     }
 
-                    AlphabetIndexBar(
-                        alphabetList = alphabetList,
-                        gridState = gridState,
-                        filteredApps = filteredApps,
-                        bottomPadding = bottomPadding,
-                        colors = colors,
-                        onLetterSelected = onLetterClickLambda
-                    )
+                    // Floating letter badge shown while scrubbing the alphabet index bar
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = activeScrubLetter != null,
+                        enter = fadeIn(tween(90)),
+                        exit = fadeOut(tween(150)),
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(end = 48.dp)
+                    ) {
+                        activeScrubLetter?.let { letter ->
+                            ModernBlurPanel(
+                                modifier = Modifier.size(62.dp),
+                                cornerRadius = 20.dp,
+                                tintAlpha = 0.78f,
+                                highlightBorder = true,
+                                accentColor = colors.primaryViolet
+                            ) {
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = letter,
+                                        color = colors.textPrimary,
+                                        fontSize = 28.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -329,17 +418,17 @@ fun AppDrawerView(
 
                 AppDrawerContextMenuOverlay(
                     anchor = anchor,
-                    drawerRootOffsetInWindow = drawerRootOffset,
-                    drawerContainerSize = drawerContainerSize,
+                    drawerRootOffsetInWindow = drawerBoundsHolder.rootOffset,
+                    drawerContainerSize = drawerBoundsHolder.containerSize,
                     topPadding = topPadding,
-                    bottomPadding = bottomPadding,
+                    bottomPadding = effectiveBottomPadding,
                     isFavorite = isFav,
                     isPinnedFavorite = isPinnedFav,
                     canUninstall = app.canUninstall,
                     onDismiss = { selectedMenuAnchor = null },
                     onLaunchApp = {
                         selectedMenuAnchor = null
-                        onLaunchApp(app.packageName)
+                        launchAppAndClearSearch(app.packageName)
                     },
                     onAddToHome = onAddToHome?.let { addCallback ->
                         {

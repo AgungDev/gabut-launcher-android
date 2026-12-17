@@ -25,7 +25,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -64,7 +63,6 @@ fun FolderOverlayDialog(
     onRenameFolder: (String) -> Unit,
     onAddAppsClick: () -> Unit,
     onRemoveAppFromFolder: (String) -> Unit,
-    onToggleFolderSize: () -> Unit,
     onDeleteFolder: () -> Unit
 ) {
     val colors = LocalCustomColors.current
@@ -77,7 +75,6 @@ fun FolderOverlayDialog(
     val folderApps = remember(folderItem.folderPackages, appsByPackage) {
         folderItem.folderPackages.mapNotNull { pkg -> appsByPackage[pkg] }
     }
-    val isLarge = folderItem.colSpan >= 2 && folderItem.rowSpan >= 2
 
     Box(
         modifier = Modifier
@@ -227,7 +224,11 @@ fun FolderOverlayDialog(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        items(folderApps, key = { it.packageName }) { app ->
+                        items(
+                            items = folderApps,
+                            key = { it.packageName },
+                            contentType = { "folder_app_item" }
+                        ) { app ->
                             Column(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(14.dp))
@@ -330,46 +331,20 @@ fun FolderOverlayDialog(
                         }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        GlassActionPill(
-                            onClick = onToggleFolderSize,
-                            cornerRadius = 14.dp
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.AspectRatio,
-                                    contentDescription = "Ubah ukuran folder",
-                                    tint = colors.accentCyan,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = if (isLarge) "2×2" else "1×1",
-                                    color = colors.textPrimary,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xFFE53935).copy(alpha = 0.22f))
-                                .clickable(onClick = onDeleteFolder),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Delete,
-                                contentDescription = "Hapus folder",
-                                tint = Color(0xFFFF6B6B),
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFFE53935).copy(alpha = 0.22f))
+                            .clickable(onClick = onDeleteFolder),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Delete,
+                            contentDescription = "Hapus folder",
+                            tint = Color(0xFFFF6B6B),
+                            modifier = Modifier.size(16.dp)
+                        )
                     }
                 }
             }

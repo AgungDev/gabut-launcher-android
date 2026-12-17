@@ -31,7 +31,8 @@ import com.ganz.launcher.core.design.theme.LocalCustomColors
 fun AppDrawerSearchBar(
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    enabled: Boolean = true
 ) {
     val colors = LocalCustomColors.current
     GlassCard(
@@ -58,6 +59,7 @@ fun AppDrawerSearchBar(
                 value = searchQuery,
                 onValueChange = onSearchQueryChange,
                 modifier = Modifier.weight(1f),
+                enabled = enabled,
                 singleLine = true,
                 textStyle = TextStyle(
                     color = colors.textPrimary,

@@ -292,7 +292,10 @@ fun AppWidgetPickerDialog(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             if (hasMatchingGabutWidgets) {
-                                item(key = "gabut_builtin_widgets_section") {
+                                item(
+                                    key = "gabut_builtin_widgets_section",
+                                    contentType = "builtin_widgets"
+                                ) {
                                     GabutBuiltInWidgetsSection(
                                         showClock = clockMatchesSearch,
                                         showFavorites = favoritesMatchesSearch,
@@ -308,7 +311,11 @@ fun AppWidgetPickerDialog(
                                 }
                             }
 
-                            items(filteredGroups, key = { it.packageName }) { group ->
+                            items(
+                                items = filteredGroups,
+                                key = { it.packageName },
+                                contentType = { "widget_app_group" }
+                            ) { group ->
                                 val isExpanded = searchQuery.isNotBlank() || expandedPackages.contains(group.packageName)
 
                                 Column(

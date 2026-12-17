@@ -128,10 +128,15 @@ fun RecentsWidget(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    items(recentApps, key = { it.packageName }) { app ->
+                    items(
+                        items = recentApps,
+                        key = { it.packageName },
+                        contentType = { "recent_app_item" }
+                    ) { app ->
                         RecentAppIconItem(
                             app = app,
                             isEditMode = isEditMode,
+                            colors = colors,
                             onClick = { onLaunchApp(app.packageName) }
                         )
                     }
@@ -166,9 +171,9 @@ fun RecentsWidget(
 private fun RecentAppIconItem(
     app: AppInfo,
     isEditMode: Boolean,
+    colors: com.ganz.launcher.core.design.theme.CustomLauncherColors,
     onClick: () -> Unit
 ) {
-    val colors = LocalCustomColors.current
     val iconShape = RoundedCornerShape(11.dp)
 
     Column(

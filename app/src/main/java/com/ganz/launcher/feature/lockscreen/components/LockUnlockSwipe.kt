@@ -20,11 +20,11 @@ import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ganz.launcher.core.design.theme.LocalCustomColors
@@ -34,7 +34,7 @@ fun LockUnlockSwipe() {
     val colors = LocalCustomColors.current
 
     val infiniteTransition = rememberInfiniteTransition(label = "pulse")
-    val ringScale by infiniteTransition.animateFloat(
+    val ringScaleState = infiniteTransition.animateFloat(
         initialValue = 0.85f,
         targetValue = 1.15f,
         animationSpec = infiniteRepeatable(
@@ -54,7 +54,12 @@ fun LockUnlockSwipe() {
         ) {
             Box(
                 modifier = Modifier
-                    .size((76 * ringScale).dp)
+                    .size(76.dp)
+                    .graphicsLayer {
+                        val s = ringScaleState.value
+                        scaleX = s
+                        scaleY = s
+                    }
                     .clip(CircleShape)
                     .background(colors.primaryViolet.copy(alpha = 0.2f))
             )
