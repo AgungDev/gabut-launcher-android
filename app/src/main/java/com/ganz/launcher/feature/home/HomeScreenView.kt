@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import android.annotation.SuppressLint
+import android.os.Build
+import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -39,6 +41,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -48,6 +51,7 @@ import com.ganz.launcher.core.platform.AppInfo
 import com.ganz.launcher.core.platform.AppWidgetHostManager
 import com.ganz.launcher.core.platform.InstalledWidgetOption
 import com.ganz.launcher.core.platform.LockScheduleState
+import com.ganz.launcher.core.platform.PinnedFavorites
 import com.ganz.launcher.feature.home.components.HomeDockBar
 import com.ganz.launcher.feature.home.components.HomeEditActionBar
 import com.ganz.launcher.feature.home.components.HomeHeaderBar
@@ -61,7 +65,9 @@ import com.ganz.launcher.feature.home.dialogs.HomeItemActionDialog
 import com.ganz.launcher.feature.home.model.HomeItemType
 import com.ganz.launcher.feature.home.model.HomeWorkspaceItem
 import com.ganz.launcher.feature.home.model.computeHomeGridSpec
+import com.ganz.launcher.feature.home.widgets.favorites.FavoritesOverlayDialog
 import com.ganz.launcher.feature.home.widgets.lockscreen.LockScheduleDialog
+import com.ganz.launcher.feature.home.widgets.performance.PerformanceDetailDialog
 import kotlinx.coroutines.launch
 
 private enum class TouchGestureMode {
@@ -74,7 +80,8 @@ private enum class AppPickerMode {
     ADD_APPS_TO_HOME,
     CREATE_NEW_FOLDER,
     CREATE_FOLDER_FROM_APP,
-    ADD_APPS_TO_FOLDER
+    ADD_APPS_TO_FOLDER,
+    MANAGE_FAVORITES
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -100,21 +107,31 @@ fun HomeScreenView(
     onOpenAppDrawer: () -> Unit,
     onOpenSettings: () -> Unit,
     onLaunchApp: (String) -> Unit,
+    onSetFavorites: (Set<String>) -> Unit = {},
+    onRemoveFavorite: (String) -> Unit = {},
     getDrawerProgress: (() -> Float)? = null,
     onInteractiveDragStart: (() -> Unit)? = null,
     onInteractiveDrag: ((Float) -> Unit)? = null,
     onInteractiveDragEnd: ((Float) -> Unit)? = null,
     onExpandNotificationShade: (() -> Unit)? = null
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     val appsByPackage = remember(installedApps) {
         installedApps.associateBy { it.packageName }
     }
 
+    val pinnedFavoritePackages = remember(installedApps) {
+        PinnedFavorites.getInstalledPinnedPackages(installedApps)
+    }
+
     val favoriteApps = remember(installedApps, favoritePackageNames, appsByPackage) {
-        val mapped = favoritePackageNames.mapNotNull { appsByPackage[it] }
-        if (mapped.isNotEmpty()) mapped else installedApps.take(4)
+        PinnedFavorites.resolveOrderedFavoriteApps(
+            installedApps = installedApps,
+            userFavorites = favoritePackageNames,
+            appsByPackage = appsByPackage
+        )
     }
 
     val recentApps = remember(installedApps, recentPackageNames, appsByPackage) {
@@ -129,6 +146,8 @@ fun HomeScreenView(
     var actionDialogItemId by remember { mutableStateOf<String?>(null) }
 
     var showWidgetPicker by remember { mutableStateOf(false) }
+    var showFavoritesOverlay by remember { mutableStateOf(false) }
+    var showPerformanceDialog by remember { mutableStateOf(false) }
     var showLockScheduleDialog by remember { mutableStateOf(false) }
     var appPickerMode by remember { mutableStateOf<AppPickerMode?>(null) }
     var appPickerTargetId by remember { mutableStateOf<String?>(null) }
@@ -159,9 +178,19 @@ fun HomeScreenView(
         }
     }
 
-    BackHandler(enabled = openFolder != null || selectedResizeItem != null || isEditMode) {
+    BackHandler(
+        enabled = openFolder != null ||
+            showFavoritesOverlay ||
+            showPerformanceDialog ||
+            showLockScheduleDialog ||
+            selectedResizeItem != null ||
+            isEditMode
+    ) {
         when {
             openFolder != null -> openFolderId = null
+            showFavoritesOverlay -> showFavoritesOverlay = false
+            showPerformanceDialog -> showPerformanceDialog = false
+            showLockScheduleDialog -> showLockScheduleDialog = false
             selectedResizeItem != null -> selectedResizeItemId = null
             isEditMode -> isEditMode = false
         }
@@ -177,14 +206,23 @@ fun HomeScreenView(
         onInteractiveDragEnd,
         isEditMode,
         isDraggingItem,
-        openFolderId
+        openFolderId,
+        showFavoritesOverlay,
+        showPerformanceDialog,
+        showLockScheduleDialog
     ) {
         object : NestedScrollConnection {
             private var gestureMode = TouchGestureMode.IDLE
             private var accumulatedDownDrag = 0f
 
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (openFolderId != null || isDraggingItem) return Offset.Zero
+                if (
+                    openFolderId != null ||
+                    showFavoritesOverlay ||
+                    showPerformanceDialog ||
+                    showLockScheduleDialog ||
+                    isDraggingItem
+                ) return Offset.Zero
                 if (source == NestedScrollSource.UserInput) {
                     val absX = kotlin.math.abs(available.x)
                     val absY = kotlin.math.abs(available.y)
@@ -259,7 +297,12 @@ fun HomeScreenView(
     }
 
     val blurRadius by animateDpAsState(
-        targetValue = if (openFolder != null || showLockScheduleDialog) 18.dp else 0.dp,
+        targetValue = if (
+            openFolder != null ||
+            showFavoritesOverlay ||
+            showPerformanceDialog ||
+            showLockScheduleDialog
+        ) 18.dp else 0.dp,
         animationSpec = tween(durationMillis = 220),
         label = "home_backdrop_blur"
     )
@@ -358,6 +401,8 @@ fun HomeScreenView(
                             },
                             onLaunchApp = onLaunchApp,
                             onOpenFolder = { folder -> openFolderId = folder.id },
+                            onOpenFavorites = { showFavoritesOverlay = true },
+                            onOpenPerformanceDetail = { showPerformanceDialog = true },
                             onOpenLockScheduleDialog = { showLockScheduleDialog = true },
                             onQuickLockNow = onLockNow,
                             onCancelLockSchedule = onCancelLockSchedule,
@@ -525,6 +570,45 @@ fun HomeScreenView(
                 )
             }
         }
+
+        // Modern Blurred Favorites Overlay (matches Folder Overlay UX)
+        AnimatedVisibility(
+            visible = showFavoritesOverlay,
+            enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.90f, animationSpec = tween(220)),
+            exit = fadeOut(tween(150)) + scaleOut(targetScale = 0.92f, animationSpec = tween(160))
+        ) {
+            FavoritesOverlayDialog(
+                favoriteApps = favoriteApps,
+                onDismiss = { showFavoritesOverlay = false },
+                onLaunchApp = onLaunchApp,
+                onAddFavoritesClick = {
+                    appPickerMode = AppPickerMode.MANAGE_FAVORITES
+                    appPickerTargetId = null
+                },
+                onRemoveFavorite = { pkg ->
+                    if (favoritePackageNames.isNotEmpty()) {
+                        onRemoveFavorite(pkg)
+                    } else {
+                        val remaining = favoriteApps
+                            .map { it.packageName }
+                            .filterNot { it == pkg }
+                            .toSet()
+                        onSetFavorites(remaining)
+                    }
+                }
+            )
+        }
+
+        // Modern Blurred Performance Detail Overlay
+        AnimatedVisibility(
+            visible = showPerformanceDialog,
+            enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.90f, animationSpec = tween(220)),
+            exit = fadeOut(tween(150)) + scaleOut(targetScale = 0.92f, animationSpec = tween(160))
+        ) {
+            PerformanceDetailDialog(
+                onDismiss = { showPerformanceDialog = false }
+            )
+        }
     }
 
     // Long-press Item Action Menu
@@ -542,10 +626,11 @@ fun HomeScreenView(
                 when (item.type) {
                     HomeItemType.APP -> onLaunchApp(item.packageName)
                     HomeItemType.FOLDER -> openFolderId = item.id
+                    HomeItemType.FAVORITES_WIDGET -> showFavoritesOverlay = true
+                    HomeItemType.PERFORMANCE_WIDGET -> showPerformanceDialog = true
+                    HomeItemType.LOCK_SCREEN_WIDGET -> showLockScheduleDialog = true
                     HomeItemType.APP_WIDGET,
-                    HomeItemType.CLOCK_WIDGET,
-                    HomeItemType.FAVORITES_WIDGET,
-                    HomeItemType.LOCK_SCREEN_WIDGET -> selectedResizeItemId = item.id
+                    HomeItemType.CLOCK_WIDGET -> selectedResizeItemId = item.id
                     HomeItemType.RECENTS_WIDGET -> Unit
                 }
             },
@@ -557,7 +642,8 @@ fun HomeScreenView(
                     HomeItemType.APP_WIDGET,
                     HomeItemType.CLOCK_WIDGET,
                     HomeItemType.FAVORITES_WIDGET,
-                    HomeItemType.LOCK_SCREEN_WIDGET -> {
+                    HomeItemType.LOCK_SCREEN_WIDGET,
+                    HomeItemType.PERFORMANCE_WIDGET -> {
                         selectedResizeItemId = item.id
                     }
                     HomeItemType.APP,
@@ -592,18 +678,26 @@ fun HomeScreenView(
         val initialSelection = when (mode) {
             AppPickerMode.CREATE_FOLDER_FROM_APP -> sourceItem?.packageName?.let { setOf(it) } ?: emptySet()
             AppPickerMode.ADD_APPS_TO_FOLDER -> sourceItem?.folderPackages?.toSet() ?: emptySet()
+            AppPickerMode.MANAGE_FAVORITES -> favoritePackageNames + pinnedFavoritePackages
             else -> emptySet()
+        }
+        val lockedSelection = if (mode == AppPickerMode.MANAGE_FAVORITES) {
+            pinnedFavoritePackages
+        } else {
+            emptySet()
         }
         val dialogTitle = when (mode) {
             AppPickerMode.ADD_APPS_TO_HOME -> "Tambah Aplikasi ke Home"
             AppPickerMode.CREATE_NEW_FOLDER, AppPickerMode.CREATE_FOLDER_FROM_APP -> "Buat Folder Aplikasi"
             AppPickerMode.ADD_APPS_TO_FOLDER -> "Pilih Aplikasi Folder"
+            AppPickerMode.MANAGE_FAVORITES -> "Pilih Aplikasi Favorit"
         }
 
         AppPickerDialog(
             title = dialogTitle,
             installedApps = installedApps,
             initialSelectedPackages = initialSelection,
+            lockedPackages = lockedSelection,
             showFolderNameInput = mode == AppPickerMode.CREATE_NEW_FOLDER || mode == AppPickerMode.CREATE_FOLDER_FROM_APP,
             initialFolderName = if (mode == AppPickerMode.CREATE_FOLDER_FROM_APP) {
                 appsByPackage[sourceItem?.packageName]?.label ?: "Folder"
@@ -613,7 +707,7 @@ fun HomeScreenView(
             confirmLabel = when (mode) {
                 AppPickerMode.ADD_APPS_TO_HOME -> "Tambahkan"
                 AppPickerMode.CREATE_NEW_FOLDER, AppPickerMode.CREATE_FOLDER_FROM_APP -> "Buat Folder"
-                AppPickerMode.ADD_APPS_TO_FOLDER -> "Simpan"
+                AppPickerMode.ADD_APPS_TO_FOLDER, AppPickerMode.MANAGE_FAVORITES -> "Simpan"
             },
             onDismiss = {
                 appPickerMode = null
@@ -664,6 +758,9 @@ fun HomeScreenView(
                             onSaveHomeItems(updated)
                         }
                     }
+                    AppPickerMode.MANAGE_FAVORITES -> {
+                        onSetFavorites(selectedPackages.toSet())
+                    }
                 }
                 appPickerMode = null
                 appPickerTargetId = null
@@ -705,14 +802,31 @@ fun HomeScreenView(
                     )
                 )
             },
-            onSelectLockScreenWidget = {
+            onSelectPerformanceWidget = {
                 showWidgetPicker = false
                 onSaveHomeItems(
-                    HomeWorkspaceMutations.addLockScreenWidget(
+                    HomeWorkspaceMutations.addPerformanceWidget(
                         currentItems = homeItems,
                         pageIndex = pagerState.currentPage
                     )
                 )
+            },
+            onSelectLockScreenWidget = {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+                    Toast.makeText(
+                        context,
+                        "Widget Kunci Layar memerlukan minimal Android 9",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    showWidgetPicker = false
+                    onSaveHomeItems(
+                        HomeWorkspaceMutations.addLockScreenWidget(
+                            currentItems = homeItems,
+                            pageIndex = pagerState.currentPage
+                        )
+                    )
+                }
             },
             onSelectWidget = { option ->
                 showWidgetPicker = false

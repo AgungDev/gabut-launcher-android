@@ -4,7 +4,6 @@ import androidx.compose.runtime.Immutable
 
 enum class WidgetType(val title: String) {
     CLOCK_DATE("Jam & Tanggal"),
-    WEATHER("Cuaca Glass"),
     SEARCH_BAR("Bar Pencarian"),
     FAVORITES("Aplikasi Favorit"),
     SHORTCUTS("Panel Shortcut"),

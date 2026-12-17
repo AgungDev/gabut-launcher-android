@@ -12,6 +12,8 @@ data class AppInfo(
     val iconBitmap: ImageBitmap? = null,
     val isSystemApp: Boolean = false,
     val isMediaApp: Boolean = false,
+    val isGameApp: Boolean = false,
+    val canUninstall: Boolean = !isSystemApp,
     val firstInstallTime: Long = 0L
 ) {
     val initialLetter: String = label.trimStart().firstOrNull()?.let { char ->

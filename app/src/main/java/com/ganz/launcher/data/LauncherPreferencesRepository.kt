@@ -50,7 +50,6 @@ class LauncherPreferencesRepository(private val context: Context) {
 
         val defaultWidgets = listOf(
             LauncherWidgetInfo("w1", WidgetType.CLOCK_DATE, WidgetSize.MEDIUM, 1),
-            LauncherWidgetInfo("w2", WidgetType.WEATHER, WidgetSize.SMALL, 1),
             LauncherWidgetInfo("w3", WidgetType.SEARCH_BAR, WidgetSize.FULL, 1),
             LauncherWidgetInfo("w4", WidgetType.FAVORITES, WidgetSize.MEDIUM, 1),
             LauncherWidgetInfo("w5", WidgetType.SHORTCUTS, WidgetSize.SMALL, 1),

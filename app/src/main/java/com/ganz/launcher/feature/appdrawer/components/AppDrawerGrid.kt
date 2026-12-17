@@ -49,6 +49,7 @@ fun AppDrawerGrid(
     favoritePackageNames: Set<String>,
     gridState: LazyGridState,
     bottomPadding: Dp,
+    categoryKey: String = "",
     selectedPackageForMenu: String? = null,
     colors: CustomLauncherColors = LocalCustomColors.current,
     onLaunchApp: (String) -> Unit,
@@ -83,7 +84,7 @@ fun AppDrawerGrid(
         ) {
             items(
                 items = filteredApps,
-                key = { app -> app.packageName },
+                key = { app -> "$categoryKey:${app.packageName}" },
                 contentType = { "app_drawer_item" }
             ) { app ->
                 val isFav = favoritePackageNames.contains(app.packageName)

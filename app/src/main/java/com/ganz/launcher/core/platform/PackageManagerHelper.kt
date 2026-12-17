@@ -62,11 +62,24 @@ object PackageManagerHelper {
 
             val appInfo = ri.activityInfo.applicationInfo
             val isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+            val isUpdatedSystem = (appInfo.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+            val canUninstall = !isSystem || isUpdatedSystem
 
             val lowerPkg = packageName.lowercase(Locale.ROOT)
             val lowerLabel = label.lowercase(Locale.ROOT)
 
             val isMedia = isMediaApp(appInfo, lowerPkg, lowerLabel)
+            val category = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                appInfo.category
+            } else {
+                null
+            }
+            val isGame = isGamePackage(
+                category = category,
+                flags = appInfo.flags,
+                packageName = lowerPkg,
+                isSystemApp = isSystem
+            )
 
             val firstInstall = try {
                 pm.getPackageInfo(packageName, 0).firstInstallTime
@@ -82,6 +95,8 @@ object PackageManagerHelper {
                     iconBitmap = iconBitmap,
                     isSystemApp = isSystem,
                     isMediaApp = isMedia,
+                    isGameApp = isGame,
+                    canUninstall = canUninstall,
                     firstInstallTime = firstInstall
                 )
             )
@@ -104,6 +119,49 @@ object PackageManagerHelper {
             "tv", "sound", "radio", "podcast", "stream", "vlc", "mp3"
         )
         return mediaKeywords.any { packageName.contains(it) || label.contains(it) }
+    }
+
+    @Suppress("DEPRECATION")
+    fun isGamePackage(
+        category: Int?,
+        flags: Int,
+        packageName: String,
+        isSystemApp: Boolean
+    ): Boolean {
+        val lowerPkg = packageName.lowercase(Locale.ROOT)
+        if (lowerPkg == "com.ganz.launcher") return false
+        if (category == ApplicationInfo.CATEGORY_GAME) return true
+        if ((flags and ApplicationInfo.FLAG_IS_GAME) != 0) return true
+        if (isSystemApp) return false
+
+        val knownGamePackages = listOf(
+            "com.mobile.legends",
+            "com.tencent.ig",
+            "com.pubg.",
+            "com.dts.freefire",
+            "com.mihoyo.",
+            "com.hoyoverse.",
+            "com.supercell.",
+            "com.roblox.",
+            "com.mojang.minecraft",
+            "com.activision.callofduty",
+            "com.garena.game",
+            "com.riotgames.",
+            "com.gameloft.",
+            "com.king.",
+            "com.kiloo.subwaysurf",
+            "com.innersloth.",
+            "com.nianticlabs.",
+            "com.netease.",
+            "com.ea.gp.",
+            "com.ea.game.",
+            "com.miniclip.",
+            "com.rovio.",
+            "com.zynga.",
+            "com.konami.",
+            "com.igg."
+        )
+        return knownGamePackages.any { lowerPkg.startsWith(it) || lowerPkg.contains(it) }
     }
 
     fun launchApp(context: Context, packageName: String) {
@@ -136,13 +194,31 @@ object PackageManagerHelper {
 
     fun uninstallApp(context: Context, packageName: String) {
         try {
+            val appInfo = context.packageManager.getApplicationInfo(packageName, 0)
+            val isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+            val isUpdatedSystem = (appInfo.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+            if (isSystem && !isUpdatedSystem) {
+                Toast.makeText(
+                    context,
+                    "Aplikasi sistem tidak dapat dicopot, membuka Info Aplikasi",
+                    Toast.LENGTH_SHORT
+                ).show()
+                openAppDetails(context, packageName)
+                return
+            }
+        } catch (_: Exception) {
+            // Proceed to ACTION_DELETE fallback
+        }
+
+        try {
             val intent = Intent(Intent.ACTION_DELETE).apply {
-                data = Uri.parse("package:$packageName")
+                data = Uri.fromParts("package", packageName, null)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to initiate uninstall for $packageName", e)
+            openAppDetails(context, packageName)
         }
     }
 

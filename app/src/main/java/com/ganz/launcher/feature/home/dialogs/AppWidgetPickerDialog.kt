@@ -1,5 +1,6 @@
 package com.ganz.launcher.feature.home.dialogs
 
+import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LockClock
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.CircularProgressIndicator
@@ -78,6 +80,7 @@ fun AppWidgetPickerDialog(
     onSelectFavoritesWidget: () -> Unit,
     onSelectRecentsWidget: () -> Unit,
     onSelectLockScreenWidget: () -> Unit,
+    onSelectPerformanceWidget: () -> Unit,
     onSelectWidget: (InstalledWidgetOption) -> Unit
 ) {
     val colors = LocalCustomColors.current
@@ -231,7 +234,15 @@ fun AppWidgetPickerDialog(
                     val q = searchQuery.trim().lowercase(Locale.ROOT)
                     q.isEmpty() || listOf("kunci", "lock", "layar", "timer", "countdown", "tidur", "sleep", "gabut").any { it.contains(q) || q.contains(it) }
                 }
-                val hasMatchingGabutWidgets = clockMatchesSearch || favoritesMatchesSearch || recentsMatchesSearch || lockMatchesSearch
+                val performanceMatchesSearch = remember(searchQuery) {
+                    val q = searchQuery.trim().lowercase(Locale.ROOT)
+                    q.isEmpty() || listOf("performa", "performance", "ram", "disk", "storage", "memori", "clean", "bersih", "gabut").any { it.contains(q) || q.contains(it) }
+                }
+                val hasMatchingGabutWidgets = clockMatchesSearch ||
+                    favoritesMatchesSearch ||
+                    recentsMatchesSearch ||
+                    lockMatchesSearch ||
+                    performanceMatchesSearch
 
                 when {
                     isLoading -> {
@@ -287,10 +298,12 @@ fun AppWidgetPickerDialog(
                                         showFavorites = favoritesMatchesSearch,
                                         showRecents = recentsMatchesSearch,
                                         showLockScreen = lockMatchesSearch,
+                                        showPerformance = performanceMatchesSearch,
                                         onSelectClock = onSelectClockWidget,
                                         onSelectFavorites = onSelectFavoritesWidget,
                                         onSelectRecents = onSelectRecentsWidget,
-                                        onSelectLockScreen = onSelectLockScreenWidget
+                                        onSelectLockScreen = onSelectLockScreenWidget,
+                                        onSelectPerformance = onSelectPerformanceWidget
                                     )
                                 }
                             }
@@ -465,10 +478,12 @@ private fun GabutBuiltInWidgetsSection(
     showFavorites: Boolean,
     showRecents: Boolean,
     showLockScreen: Boolean,
+    showPerformance: Boolean,
     onSelectClock: () -> Unit,
     onSelectFavorites: () -> Unit,
     onSelectRecents: () -> Unit,
-    onSelectLockScreen: () -> Unit
+    onSelectLockScreen: () -> Unit,
+    onSelectPerformance: () -> Unit
 ) {
     val colors = LocalCustomColors.current
     val clockState = rememberClockState()
@@ -634,11 +649,12 @@ private fun GabutBuiltInWidgetsSection(
         }
 
         if (showLockScreen) {
+            val isSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(colors.glassPanel.copy(alpha = 0.55f))
+                    .background(colors.glassPanel.copy(alpha = if (isSupported) 0.55f else 0.30f))
                     .clickable(onClick = onSelectLockScreen)
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -653,7 +669,7 @@ private fun GabutBuiltInWidgetsSection(
                     Icon(
                         imageVector = Icons.Default.LockClock,
                         contentDescription = null,
-                        tint = colors.primaryViolet,
+                        tint = if (isSupported) colors.primaryViolet else colors.textSecondary,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -663,12 +679,64 @@ private fun GabutBuiltInWidgetsSection(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Kunci Layar Otomatis",
+                        color = if (isSupported) colors.textPrimary else colors.textSecondary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = if (isSupported) {
+                            "Countdown mati layar sesuai jam pilihan"
+                        } else {
+                            "Tidak didukung — memerlukan minimal Android 9"
+                        },
+                        color = if (isSupported) colors.textSecondary else Color(0xFFFF8A80),
+                        fontSize = 10.sp
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    SizeBadgePill(text = if (isSupported) "2×1" else "Min Android 9")
+                }
+
+                Spacer(modifier = Modifier.width(10.dp))
+                AddCircleBadge(contentDescription = "Tambah widget kunci layar")
+            }
+        }
+
+        if (showPerformance) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(colors.glassPanel.copy(alpha = 0.55f))
+                    .clickable(onClick = onSelectPerformance)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.mainBackground.copy(alpha = 0.5f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Speed,
+                        contentDescription = null,
+                        tint = colors.accentCyan,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Cek Performa",
                         color = colors.textPrimary,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "Countdown mati layar sesuai jam pilihan",
+                        text = "Pantau RAM, Disk & bersihkan memori",
                         color = colors.textSecondary,
                         fontSize = 10.sp
                     )
@@ -677,7 +745,7 @@ private fun GabutBuiltInWidgetsSection(
                 }
 
                 Spacer(modifier = Modifier.width(10.dp))
-                AddCircleBadge(contentDescription = "Tambah widget kunci layar")
+                AddCircleBadge(contentDescription = "Tambah widget performa")
             }
         }
     }

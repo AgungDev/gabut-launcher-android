@@ -2,7 +2,6 @@ package com.ganz.launcher.core.platform
 
 import android.app.AlarmManager
 import android.app.PendingIntent
-import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -25,9 +24,9 @@ data class LockScheduleState(
 )
 
 /**
- * Coordinates biometric-friendly screen locking (Accessibility GLOBAL_ACTION_LOCK_SCREEN on Android 9+,
- * Device Admin fallback on Android 7-8), persistent Auto-Lock schedule storage,
- * and AlarmManager background execution for GABUT Launcher.
+ * Coordinates biometric-friendly screen locking via AccessibilityService
+ * (GLOBAL_ACTION_LOCK_SCREEN, requires Android 9 / API 28+), persistent Auto-Lock
+ * schedule storage, and AlarmManager background execution for GABUT Launcher.
  */
 class LockScreenScheduler(context: Context) {
 
@@ -43,19 +42,20 @@ class LockScreenScheduler(context: Context) {
 
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    private val devicePolicyManager =
-        appContext.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
     private val alarmManager =
         appContext.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-    private val adminComponent = ComponentName(appContext, LauncherAdminReceiver::class.java)
     private val accessibilityComponent = ComponentName(appContext, LockScreenAccessibilityService::class.java)
 
     private val _scheduleState = MutableStateFlow(loadPersistedState())
     val scheduleState: StateFlow<LockScheduleState> = _scheduleState.asStateFlow()
 
-    fun usesAccessibilityLock(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+    /**
+     * GLOBAL_ACTION_LOCK_SCREEN is only available on Android 9 (API 28) and above.
+     */
+    fun isSupportedOnDevice(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
 
     fun isAccessibilityLockActive(): Boolean {
+        if (!isSupportedOnDevice()) return false
         if (LockScreenAccessibilityService.isRunning()) return true
         return try {
             val enabledServices = Settings.Secure.getString(
@@ -73,56 +73,17 @@ class LockScreenScheduler(context: Context) {
         }
     }
 
-    fun isDeviceAdminActive(): Boolean {
-        return try {
-            devicePolicyManager.isAdminActive(adminComponent)
-        } catch (_: Exception) {
-            false
-        }
-    }
+    fun isLockPermissionGranted(): Boolean = isSupportedOnDevice() && isAccessibilityLockActive()
+
+    fun createEnableLockPermissionIntent(): Intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
 
     /**
-     * On Android 9+ (API 28+), checks Accessibility Service so locking preserves fingerprint/face unlock
-     * without forcing the "Kata sandi layar kunci diperlukan" Device Admin prompt.
-     * On Android 7-8 (API 24-27), falls back to Device Admin.
-     */
-    fun isLockPermissionGranted(): Boolean {
-        return if (usesAccessibilityLock()) {
-            isAccessibilityLockActive()
-        } else {
-            isDeviceAdminActive()
-        }
-    }
-
-    fun createEnableLockPermissionIntent(): Intent {
-        return if (usesAccessibilityLock()) {
-            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-        } else {
-            Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
-                putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, adminComponent)
-                putExtra(
-                    DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                    "Izinkan GABUT Launcher mengunci dan mematikan layar otomatis sesuai jadwal waktu yang Anda atur."
-                )
-            }
-        }
-    }
-
-    /**
-     * Immediately turns off and locks the device screen.
-     * Uses GLOBAL_ACTION_LOCK_SCREEN on Android 9+ so biometrics (fingerprint/face unlock) keep working.
+     * Immediately turns off and locks the device screen via GLOBAL_ACTION_LOCK_SCREEN
+     * so biometrics (fingerprint / face unlock) continue working without asking for PIN.
      */
     fun lockScreenNow(): Boolean {
-        if (usesAccessibilityLock()) {
-            return LockScreenAccessibilityService.lockScreen()
-        }
-        if (!isDeviceAdminActive()) return false
-        return try {
-            devicePolicyManager.lockNow()
-            true
-        } catch (_: SecurityException) {
-            false
-        }
+        if (!isSupportedOnDevice()) return false
+        return LockScreenAccessibilityService.lockScreen()
     }
 
     /**
@@ -133,6 +94,8 @@ class LockScreenScheduler(context: Context) {
         targetMinute: Int,
         nowMillis: Long = System.currentTimeMillis()
     ): LockScheduleState {
+        if (!isSupportedOnDevice()) return LockScheduleState()
+
         val computed = LockScheduleCalculator.computeNextTarget(
             targetHour = targetHour,
             targetMinute = targetMinute,

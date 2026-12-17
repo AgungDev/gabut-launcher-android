@@ -73,6 +73,7 @@ fun HomeItemActionDialog(
         HomeItemType.FAVORITES_WIDGET -> item.widgetLabel.ifBlank { "Aplikasi Favorit" }
         HomeItemType.RECENTS_WIDGET -> item.widgetLabel.ifBlank { "Aplikasi Terbaru" }
         HomeItemType.LOCK_SCREEN_WIDGET -> item.widgetLabel.ifBlank { "Kunci Layar" }
+        HomeItemType.PERFORMANCE_WIDGET -> item.widgetLabel.ifBlank { "Cek Performa" }
     }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -198,7 +199,8 @@ fun HomeItemActionDialog(
                         HomeItemType.APP_WIDGET,
                         HomeItemType.CLOCK_WIDGET,
                         HomeItemType.FAVORITES_WIDGET,
-                        HomeItemType.LOCK_SCREEN_WIDGET -> {
+                        HomeItemType.LOCK_SCREEN_WIDGET,
+                        HomeItemType.PERFORMANCE_WIDGET -> {
                             ActionRowItem(
                                 icon = Icons.Default.AspectRatio,
                                 label = "Atur Ukuran (${item.colSpan}×${item.rowSpan})",
@@ -277,7 +279,8 @@ fun HomeItemActionDialog(
                             HomeItemType.CLOCK_WIDGET,
                             HomeItemType.FAVORITES_WIDGET,
                             HomeItemType.RECENTS_WIDGET,
-                            HomeItemType.LOCK_SCREEN_WIDGET -> "Hapus Widget"
+                            HomeItemType.LOCK_SCREEN_WIDGET,
+                            HomeItemType.PERFORMANCE_WIDGET -> "Hapus Widget"
                         },
                         tint = Color(0xFFFF5252),
                         isDestructive = true,

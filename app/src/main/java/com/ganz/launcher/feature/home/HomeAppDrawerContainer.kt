@@ -59,6 +59,8 @@ fun HomeAppDrawerContainer(
     onOpenSettings: () -> Unit,
     onLaunchApp: (String) -> Unit,
     onToggleFavorite: (String) -> Unit,
+    onSetFavorites: (Set<String>) -> Unit = {},
+    onRemoveFavorite: (String) -> Unit = {},
     onAppDrawerStateChanged: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
@@ -220,6 +222,8 @@ fun HomeAppDrawerContainer(
                     onOpenAppDrawer = { animateToTarget(1f) },
                     onOpenSettings = onOpenSettings,
                     onLaunchApp = onLaunchApp,
+                    onSetFavorites = onSetFavorites,
+                    onRemoveFavorite = onRemoveFavorite,
                     getDrawerProgress = { drawerProgress.value },
                     onInteractiveDragStart = { resetVelocityTracking() },
                     onInteractiveDrag = { deltaPx -> handleDragDelta(deltaPx) },

@@ -27,22 +27,17 @@ GABUT Launcher may use the following Android permissions to provide its function
 
 | Permission | Purpose |
 |---|---|
-| INTERNET | Support network-related application functionality, including weather information. |
+| INTERNET | Support network-related application functionality. |
 | ACCESS_NETWORK_STATE | Check the device's network connectivity status. |
 | QUERY_ALL_PACKAGES | Identify installed applications to display them in the All Apps (App Drawer) feature and allow users to launch them. |
 | EXPAND_STATUS_BAR | Allow launcher interactions with the Android notification panel. |
-| ACCESS_COARSE_LOCATION | Obtain approximate device location to provide local weather information when the user enables the weather feature. |
-| ACCESS_FINE_LOCATION | Obtain more accurate device location for weather information when necessary and permitted by the user. |
+| SCHEDULE_EXACT_ALARM | Trigger the user-configured scheduled Auto-Lock Screen timer accurately at the selected time. |
 
-### Device Administrator
+### Accessibility Service (Optional Auto-Lock Screen)
 
-GABUT Launcher optionally uses Android Device Administrator functionality to provide the Lock Screen shortcut.
+GABUT Launcher optionally uses an Android Accessibility Service (`GLOBAL_ACTION_LOCK_SCREEN`, Android 9+) exclusively to lock the screen when the user triggers the Lock Screen widget or a scheduled auto-lock countdown.
 
-When users explicitly activate this feature, the application uses Android's DevicePolicyManager API to lock the device screen when the user triggers the Lock Screen action.
-
-Device Administrator access is not used to prevent application uninstallation, restrict user control, or perform unauthorized device management.
-
-Users can deactivate this functionality through Android system settings.
+This service does not read screen content, capture keystrokes, collect personal data, or modify settings without user consent. Users can disable it anytime through Android Accessibility settings.
 
 ## 4. Data Storage and Sharing
 

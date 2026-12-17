@@ -56,7 +56,7 @@ fun FavoritesWidget(
     maxColumns: Int,
     isEditMode: Boolean,
     isSelectedForResize: Boolean,
-    onLaunchApp: (String) -> Unit,
+    onOpenFavorites: () -> Unit,
     onSelectResize: () -> Unit,
     onResizeBySpan: (Int, Int) -> Unit,
     onDelete: () -> Unit,
@@ -85,9 +85,14 @@ fun FavoritesWidget(
     }
 
     Box(modifier = modifier.fillMaxSize()) {
-        // Frosted Glass Blur Container matching HomeFolderTile styling
+        // Frosted Glass Blur Container matching HomeFolderTile styling; tapping opens FavoritesOverlayDialog
         ModernBlurPanel(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable {
+                    if (isEditMode) onSelectResize()
+                    else onOpenFavorites()
+                },
             cornerRadius = 22.dp,
             tintAlpha = 0.50f,
             highlightBorder = isEditMode || isSelectedForResize,
@@ -125,7 +130,7 @@ fun FavoritesWidget(
                         )
                     }
                     Text(
-                        text = "${displayApps.size}",
+                        text = "${favoriteApps.size}",
                         color = colors.accentCyan,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold
@@ -175,11 +180,7 @@ fun FavoritesWidget(
                                                 modifier = Modifier
                                                     .sizeIn(maxWidth = maxIconDp, maxHeight = maxIconDp)
                                                     .aspectRatio(1f)
-                                                    .clip(RoundedCornerShape(10.dp))
-                                                    .clickable {
-                                                        if (isEditMode) onSelectResize()
-                                                        else onLaunchApp(app.packageName)
-                                                    },
+                                                    .clip(RoundedCornerShape(10.dp)),
                                                 shape = RoundedCornerShape(10.dp),
                                                 backgroundColor = colors.glassPanel.copy(alpha = 0.55f),
                                                 contentPadding = 3.dp,

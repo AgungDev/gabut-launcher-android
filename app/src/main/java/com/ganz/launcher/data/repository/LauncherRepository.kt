@@ -1,6 +1,7 @@
 package com.ganz.launcher.data.repository
 
 import com.ganz.launcher.core.design.widget.LauncherWidgetInfo
+import com.ganz.launcher.core.platform.AppInfo
 import com.ganz.launcher.data.LauncherThemeSettings
 import com.ganz.launcher.feature.home.model.HomeWorkspaceItem
 import kotlinx.coroutines.flow.Flow
@@ -17,6 +18,8 @@ interface LauncherRepository {
     suspend fun saveHomeItems(items: List<HomeWorkspaceItem>)
     suspend fun upsertHomeItem(item: HomeWorkspaceItem)
     suspend fun deleteHomeItem(id: String)
+    suspend fun seedDefaultGameFolderIfNeeded(installedApps: List<AppInfo>)
+    suspend fun syncNewGameToDefaultFolderIfPresent(packageName: String, installedApps: List<AppInfo>)
     suspend fun setAutoTheme(enabled: Boolean)
     suspend fun setWallpaperUri(uriString: String)
     suspend fun removeWallpaper()

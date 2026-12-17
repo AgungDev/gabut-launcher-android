@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.AddToHomeScreen
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
@@ -79,6 +80,8 @@ fun AppDrawerContextMenuOverlay(
     topPadding: Dp,
     bottomPadding: Dp,
     isFavorite: Boolean,
+    isPinnedFavorite: Boolean = false,
+    canUninstall: Boolean = true,
     onDismiss: () -> Unit,
     onLaunchApp: () -> Unit,
     onAddToHome: (() -> Unit)?,
@@ -112,7 +115,8 @@ fun AppDrawerContextMenuOverlay(
     }
 
     val defaultMenuWidthPx = with(density) { menuWidthDp.toPx() }.coerceAtMost(containerW - edgeMarginPx * 2f)
-    val defaultMenuHeightPx = with(density) { (if (onAddToHome != null) 288.dp else 242.dp).toPx() }
+    val baseHeightDp = (if (onAddToHome != null) 288.dp else 242.dp) - (if (canUninstall) 0.dp else 54.dp)
+    val defaultMenuHeightPx = with(density) { baseHeightDp.toPx() }
     var measuredMenuSize by remember(anchor.app.packageName) {
         mutableStateOf(IntSize(defaultMenuWidthPx.roundToInt(), defaultMenuHeightPx.roundToInt()))
     }
@@ -356,9 +360,17 @@ fun AppDrawerContextMenuOverlay(
                     }
 
                     ContextMenuActionRow(
-                        icon = if (isFavorite) Icons.Default.StarBorder else Icons.Default.Star,
-                        label = if (isFavorite) "Hapus Favorit" else "Tambah Favorit",
-                        tint = colors.primaryViolet,
+                        icon = when {
+                            isPinnedFavorite -> Icons.Default.Lock
+                            isFavorite -> Icons.Default.StarBorder
+                            else -> Icons.Default.Star
+                        },
+                        label = when {
+                            isPinnedFavorite -> "Favorit Tetap"
+                            isFavorite -> "Hapus Favorit"
+                            else -> "Tambah Favorit"
+                        },
+                        tint = if (isPinnedFavorite) colors.accentCyan else colors.primaryViolet,
                         onClick = onToggleFavorite
                     )
 
@@ -369,19 +381,21 @@ fun AppDrawerContextMenuOverlay(
                         onClick = onOpenDetails
                     )
 
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                        thickness = 0.7.dp,
-                        color = Color.White.copy(alpha = 0.12f)
-                    )
+                    if (canUninstall) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                            thickness = 0.7.dp,
+                            color = Color.White.copy(alpha = 0.12f)
+                        )
 
-                    ContextMenuActionRow(
-                        icon = Icons.Default.Delete,
-                        label = "Copot Pemasangan",
-                        tint = Color(0xFFFF6B6B),
-                        isDestructive = true,
-                        onClick = onUninstall
-                    )
+                        ContextMenuActionRow(
+                            icon = Icons.Default.Delete,
+                            label = "Copot Pemasangan",
+                            tint = Color(0xFFFF6B6B),
+                            isDestructive = true,
+                            onClick = onUninstall
+                        )
+                    }
                 }
             }
         }

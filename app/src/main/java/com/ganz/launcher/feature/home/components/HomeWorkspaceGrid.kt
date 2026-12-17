@@ -67,6 +67,7 @@ import com.ganz.launcher.feature.home.widgets.appwidget.AppWidget
 import com.ganz.launcher.feature.home.widgets.clock.ClockWidget
 import com.ganz.launcher.feature.home.widgets.favorites.FavoritesWidget
 import com.ganz.launcher.feature.home.widgets.lockscreen.LockScreenWidget
+import com.ganz.launcher.feature.home.widgets.performance.PerformanceWidget
 import com.ganz.launcher.feature.home.widgets.recents.RecentsWidget
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -95,6 +96,8 @@ fun HomeWorkspaceGrid(
     onMoveItemToCell: (HomeWorkspaceItem, Int, Int) -> Unit,
     onLaunchApp: (String) -> Unit,
     onOpenFolder: (HomeWorkspaceItem) -> Unit,
+    onOpenFavorites: () -> Unit,
+    onOpenPerformanceDetail: () -> Unit,
     onOpenLockScheduleDialog: () -> Unit,
     onQuickLockNow: () -> Unit,
     onCancelLockSchedule: () -> Unit,
@@ -518,7 +521,7 @@ fun HomeWorkspaceGrid(
                                             maxColumns = gridSpec.columns,
                                             isEditMode = isEditMode,
                                             isSelectedForResize = selectedResizeItemId == item.id,
-                                            onLaunchApp = onLaunchApp,
+                                            onOpenFavorites = onOpenFavorites,
                                             onSelectResize = { onSelectResizeItem(item) },
                                             onResizeBySpan = { newCol, newRow ->
                                                 onResizeItem(item, newCol, newRow)
@@ -550,6 +553,23 @@ fun HomeWorkspaceGrid(
                                             onQuickLockNow = onQuickLockNow,
                                             onCancelSchedule = onCancelLockSchedule,
                                             onCountdownExpired = onLockCountdownExpired,
+                                            onSelectResize = { onSelectResizeItem(item) },
+                                            onResizeBySpan = { newCol, newRow ->
+                                                onResizeItem(item, newCol, newRow)
+                                            },
+                                            onDelete = { onRemoveItem(item) }
+                                        )
+                                    }
+
+                                    HomeItemType.PERFORMANCE_WIDGET -> {
+                                        PerformanceWidget(
+                                            item = item,
+                                            cellWidthDp = gridSpec.cellWidth,
+                                            cellHeightDp = gridSpec.cellHeight,
+                                            maxColumns = gridSpec.columns,
+                                            isEditMode = isEditMode,
+                                            isSelectedForResize = selectedResizeItemId == item.id,
+                                            onOpenDetail = onOpenPerformanceDetail,
                                             onSelectResize = { onSelectResizeItem(item) },
                                             onResizeBySpan = { newCol, newRow ->
                                                 onResizeItem(item, newCol, newRow)

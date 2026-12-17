@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +42,7 @@ import com.ganz.launcher.core.design.theme.LocalCustomColors
 import com.ganz.launcher.core.design.theme.backdropBlurCompat
 import com.ganz.launcher.core.platform.AppInfo
 import com.ganz.launcher.core.platform.PackageManagerHelper
+import com.ganz.launcher.core.platform.PinnedFavorites
 import com.ganz.launcher.feature.appdrawer.components.AlphabetIndexBar
 import com.ganz.launcher.feature.appdrawer.components.AppDrawerCategoryTabs
 import com.ganz.launcher.feature.appdrawer.components.AppDrawerContextMenuOverlay
@@ -86,11 +88,15 @@ fun AppDrawerView(
         selectedMenuAnchor = null
     }
 
+    LaunchedEffect(selectedCategory, searchQuery) {
+        gridState.scrollToItem(0)
+    }
+
     val filteredApps = remember(installedApps, favoritePackageNames, searchQuery, selectedCategory) {
         val query = searchQuery.trim().lowercase(Locale.ROOT)
         val isQueryBlank = query.isEmpty()
 
-        installedApps.filter { app ->
+        val filtered = installedApps.filter { app ->
             val matchesCategory = when (selectedCategory) {
                 AppCategory.SEMUA -> true
                 AppCategory.FAVORIT -> favoritePackageNames.contains(app.packageName)
@@ -103,6 +109,14 @@ fun AppDrawerView(
                 app.label.lowercase(Locale.ROOT).contains(query) ||
                     app.packageName.lowercase(Locale.ROOT).contains(query)
             }
+        }
+        if (selectedCategory == AppCategory.FAVORIT) {
+            filtered.sortedWith(
+                compareBy<AppInfo> { if (PinnedFavorites.isPinnedPackage(it.packageName)) 0 else 1 }
+                    .thenBy { it.label.lowercase(Locale.ROOT) }
+            )
+        } else {
+            filtered
         }
     }
 
@@ -282,6 +296,7 @@ fun AppDrawerView(
                             favoritePackageNames = favoritePackageNames,
                             gridState = gridState,
                             bottomPadding = bottomPadding,
+                            categoryKey = selectedCategory.name,
                             selectedPackageForMenu = selectedMenuAnchor?.app?.packageName,
                             colors = colors,
                             onLaunchApp = onLaunchApp,
@@ -309,7 +324,8 @@ fun AppDrawerView(
         ) {
             selectedMenuAnchor?.let { anchor ->
                 val app = anchor.app
-                val isFav = favoritePackageNames.contains(app.packageName)
+                val isPinnedFav = PinnedFavorites.isPinnedPackage(app.packageName)
+                val isFav = isPinnedFav || favoritePackageNames.contains(app.packageName)
 
                 AppDrawerContextMenuOverlay(
                     anchor = anchor,
@@ -318,6 +334,8 @@ fun AppDrawerView(
                     topPadding = topPadding,
                     bottomPadding = bottomPadding,
                     isFavorite = isFav,
+                    isPinnedFavorite = isPinnedFav,
+                    canUninstall = app.canUninstall,
                     onDismiss = { selectedMenuAnchor = null },
                     onLaunchApp = {
                         selectedMenuAnchor = null

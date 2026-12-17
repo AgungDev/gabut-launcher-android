@@ -1,6 +1,7 @@
 package com.ganz.launcher.data.db
 
 import android.content.Context
+import android.os.Build
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -28,7 +29,7 @@ import com.ganz.launcher.data.db.entity.WidgetConfigEntity
         WidgetConfigEntity::class,
         HomeItemEntity::class,
     ],
-    version = 7,
+    version = 9,
     exportSchema = false
 )
 abstract class LauncherDatabase : RoomDatabase() {
@@ -48,25 +49,31 @@ abstract class LauncherDatabase : RoomDatabase() {
             "INSERT OR IGNORE INTO `home_items` " +
                 "(`id`, `itemType`, `pageIndex`, `colSpan`, `rowSpan`, `orderIndex`, `gridCol`, `gridRow`, " +
                 "`packageName`, `folderTitle`, `folderPackagesCsv`, `appWidgetId`, `widgetProviderComponent`, `widgetLabel`) " +
-                "VALUES ('default_gabut_clock', 'CLOCK_WIDGET', 0, 2, 1, -3, 0, 0, '', '', '', -1, '', 'Jam & Tanggal')"
+                "VALUES ('default_gabut_clock', 'CLOCK_WIDGET', 0, 2, 1, -5, 0, 0, '', '', '', -1, '', 'Jam & Tanggal')"
+
+        private const val INSERT_DEFAULT_PERFORMANCE_SQL =
+            "INSERT OR IGNORE INTO `home_items` " +
+                "(`id`, `itemType`, `pageIndex`, `colSpan`, `rowSpan`, `orderIndex`, `gridCol`, `gridRow`, " +
+                "`packageName`, `folderTitle`, `folderPackagesCsv`, `appWidgetId`, `widgetProviderComponent`, `widgetLabel`) " +
+                "VALUES ('default_gabut_performance', 'PERFORMANCE_WIDGET', 0, 2, 1, -4, 2, 0, '', '', '', -1, '', 'Cek Performa')"
 
         private const val INSERT_DEFAULT_FAVORITES_SQL =
             "INSERT OR IGNORE INTO `home_items` " +
                 "(`id`, `itemType`, `pageIndex`, `colSpan`, `rowSpan`, `orderIndex`, `gridCol`, `gridRow`, " +
                 "`packageName`, `folderTitle`, `folderPackagesCsv`, `appWidgetId`, `widgetProviderComponent`, `widgetLabel`) " +
-                "VALUES ('default_gabut_favorites', 'FAVORITES_WIDGET', 0, 2, 1, -2, 0, 1, '', '', '', -1, '', 'Aplikasi Favorit')"
-
-        private const val INSERT_DEFAULT_RECENTS_SQL =
-            "INSERT OR IGNORE INTO `home_items` " +
-                "(`id`, `itemType`, `pageIndex`, `colSpan`, `rowSpan`, `orderIndex`, `gridCol`, `gridRow`, " +
-                "`packageName`, `folderTitle`, `folderPackagesCsv`, `appWidgetId`, `widgetProviderComponent`, `widgetLabel`) " +
-                "VALUES ('default_gabut_recents', 'RECENTS_WIDGET', 0, 4, 1, -1, 0, 2, '', '', '', -1, '', 'Aplikasi Terbaru')"
+                "VALUES ('default_gabut_favorites', 'FAVORITES_WIDGET', 0, 2, 1, -3, 0, 1, '', '', '', -1, '', 'Aplikasi Favorit')"
 
         private const val INSERT_DEFAULT_LOCK_SCREEN_SQL =
             "INSERT OR IGNORE INTO `home_items` " +
                 "(`id`, `itemType`, `pageIndex`, `colSpan`, `rowSpan`, `orderIndex`, `gridCol`, `gridRow`, " +
                 "`packageName`, `folderTitle`, `folderPackagesCsv`, `appWidgetId`, `widgetProviderComponent`, `widgetLabel`) " +
                 "VALUES ('default_gabut_lock_screen', 'LOCK_SCREEN_WIDGET', 0, 2, 1, -2, 2, 1, '', '', '', -1, '', 'Kunci Layar')"
+
+        private const val INSERT_DEFAULT_RECENTS_SQL =
+            "INSERT OR IGNORE INTO `home_items` " +
+                "(`id`, `itemType`, `pageIndex`, `colSpan`, `rowSpan`, `orderIndex`, `gridCol`, `gridRow`, " +
+                "`packageName`, `folderTitle`, `folderPackagesCsv`, `appWidgetId`, `widgetProviderComponent`, `widgetLabel`) " +
+                "VALUES ('default_gabut_recents', 'RECENTS_WIDGET', 0, 4, 1, -1, 0, 2, '', '', '', -1, '', 'Aplikasi Terbaru')"
 
         private val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -126,7 +133,25 @@ abstract class LauncherDatabase : RoomDatabase() {
 
         private val MIGRATION_6_7 = object : Migration(6, 7) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL(INSERT_DEFAULT_LOCK_SCREEN_SQL)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    db.execSQL(INSERT_DEFAULT_LOCK_SCREEN_SQL)
+                }
+            }
+        }
+
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(INSERT_DEFAULT_PERFORMANCE_SQL)
+            }
+        }
+
+        private val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "UPDATE `home_items` " +
+                        "SET `colSpan` = 2, `rowSpan` = 1, `gridCol` = 2, `gridRow` = 0, `orderIndex` = -4 " +
+                        "WHERE `id` = 'default_gabut_performance'"
+                )
             }
         }
 
@@ -137,7 +162,16 @@ abstract class LauncherDatabase : RoomDatabase() {
                     LauncherDatabase::class.java,
                     "gabut_launcher.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                    .addMigrations(
+                        MIGRATION_1_2,
+                        MIGRATION_2_3,
+                        MIGRATION_3_4,
+                        MIGRATION_4_5,
+                        MIGRATION_5_6,
+                        MIGRATION_6_7,
+                        MIGRATION_7_8,
+                        MIGRATION_8_9
+                    )
                     .addCallback(
                         object : Callback() {
                             override fun onCreate(db: SupportSQLiteDatabase) {
@@ -178,8 +212,11 @@ abstract class LauncherDatabase : RoomDatabase() {
                 )
 
                 db.execSQL(INSERT_DEFAULT_CLOCK_SQL)
+                db.execSQL(INSERT_DEFAULT_PERFORMANCE_SQL)
                 db.execSQL(INSERT_DEFAULT_FAVORITES_SQL)
-                db.execSQL(INSERT_DEFAULT_LOCK_SCREEN_SQL)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    db.execSQL(INSERT_DEFAULT_LOCK_SCREEN_SQL)
+                }
                 db.execSQL(INSERT_DEFAULT_RECENTS_SQL)
             } catch (_: Exception) {
                 // Fail gracefully

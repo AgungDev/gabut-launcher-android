@@ -7,7 +7,8 @@
 # Keep explicit entry points and Android components
 -keep public class com.ganz.launcher.MainActivity { *; }
 -keep public class com.ganz.launcher.GabutApplication { *; }
--keep public class com.ganz.launcher.core.platform.LauncherAdminReceiver { *; }
+-keep public class com.ganz.launcher.core.platform.LockScreenAccessibilityService { *; }
+-keep public class com.ganz.launcher.core.platform.LockScreenAlarmReceiver { *; }
 
 # Preserve Room Database, Entities, and Generated DAOs
 -keep class * extends androidx.room.RoomDatabase { *; }

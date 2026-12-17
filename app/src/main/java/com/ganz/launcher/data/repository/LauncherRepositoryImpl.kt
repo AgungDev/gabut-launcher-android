@@ -8,6 +8,8 @@ import androidx.palette.graphics.Palette
 import com.ganz.launcher.core.design.widget.LauncherWidgetInfo
 import com.ganz.launcher.core.design.widget.WidgetSize
 import com.ganz.launcher.core.design.widget.WidgetType
+import com.ganz.launcher.core.platform.AppInfo
+import com.ganz.launcher.core.platform.PinnedFavorites
 import com.ganz.launcher.data.LauncherThemeSettings
 import com.ganz.launcher.data.db.LauncherDatabase
 import com.ganz.launcher.data.db.entity.FavoriteAppEntity
@@ -133,6 +135,61 @@ class LauncherRepositoryImpl(
         withContext(Dispatchers.IO) {
             database.homeItemDao().deleteById(id)
         }
+    }
+
+    override suspend fun seedDefaultGameFolderIfNeeded(installedApps: List<AppInfo>) {
+        withContext(Dispatchers.IO) {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            if (prefs.getBoolean(KEY_GAME_FOLDER_SEEDED, false)) return@withContext
+
+            val gamePackages = installedApps
+                .filter { it.isGameApp }
+                .map { it.packageName }
+                .distinct()
+
+            if (database.homeItemDao().getById(DEFAULT_GAME_FOLDER_ID) == null) {
+                val gameFolder = HomeWorkspaceItem(
+                    id = DEFAULT_GAME_FOLDER_ID,
+                    type = HomeItemType.FOLDER,
+                    pageIndex = 1,
+                    colSpan = 2,
+                    rowSpan = 2,
+                    orderIndex = 0,
+                    gridCol = 0,
+                    gridRow = 0,
+                    folderTitle = "Game",
+                    folderPackages = gamePackages
+                )
+                database.homeItemDao().upsertHomeItem(gameFolder.toEntity())
+            }
+
+            prefs.edit().putBoolean(KEY_GAME_FOLDER_SEEDED, true).apply()
+        }
+    }
+
+    override suspend fun syncNewGameToDefaultFolderIfPresent(
+        packageName: String,
+        installedApps: List<AppInfo>
+    ) {
+        if (packageName.isBlank()) return
+        withContext(Dispatchers.IO) {
+            val isGame = installedApps.firstOrNull { it.packageName == packageName }?.isGameApp == true
+            if (!isGame) return@withContext
+
+            val existing = database.homeItemDao().getById(DEFAULT_GAME_FOLDER_ID) ?: return@withContext
+            val domain = existing.toDomainModel() ?: return@withContext
+            if (domain.type != HomeItemType.FOLDER) return@withContext
+            if (domain.folderPackages.contains(packageName)) return@withContext
+
+            val updated = domain.copy(folderPackages = (domain.folderPackages + packageName).distinct())
+            database.homeItemDao().upsertHomeItem(updated.toEntity())
+        }
+    }
+
+    companion object {
+        private const val PREFS_NAME = "gabut_launcher_prefs"
+        private const val KEY_GAME_FOLDER_SEEDED = "default_game_folder_seeded_v1"
+        const val DEFAULT_GAME_FOLDER_ID = "default_gabut_game_folder"
     }
 
     override suspend fun setAutoTheme(enabled: Boolean) {
@@ -298,7 +355,10 @@ class LauncherRepositoryImpl(
 
     override suspend fun setFavorites(favorites: Set<String>) {
         withContext(Dispatchers.IO) {
-            val entities = favorites.mapIndexed { index, pkg -> FavoriteAppEntity(pkg, index) }
+            val ordered = favorites.sortedWith(
+                compareBy<String> { if (PinnedFavorites.isPinnedPackage(it)) 0 else 1 }
+            )
+            val entities = ordered.mapIndexed { index, pkg -> FavoriteAppEntity(pkg, index) }
             database.favoriteAppDao().clearAll()
             database.favoriteAppDao().saveAllFavorites(entities)
         }
@@ -311,6 +371,7 @@ class LauncherRepositoryImpl(
     }
 
     override suspend fun removeFavorite(packageName: String) {
+        if (PinnedFavorites.isPinnedPackage(packageName)) return
         withContext(Dispatchers.IO) {
             database.favoriteAppDao().removeFavorite(packageName)
         }

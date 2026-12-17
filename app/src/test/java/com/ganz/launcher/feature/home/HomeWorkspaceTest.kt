@@ -233,4 +233,23 @@ class HomeWorkspaceTest {
         assertEquals(1, items.first().rowSpan)
         assertEquals(0, items.first().gridCol)
     }
+
+    @Test
+    fun performanceWidget_defaultsTo2x1AndCanBeMovedAndResized() {
+        var items = HomeWorkspaceMutations.addPerformanceWidget(emptyList(), pageIndex = 0)
+        assertEquals(1, items.size)
+        val perf = items.first()
+        assertEquals(HomeItemType.PERFORMANCE_WIDGET, perf.type)
+        assertEquals(2, perf.colSpan)
+        assertEquals(1, perf.rowSpan)
+
+        items = HomeWorkspaceMutations.moveItemToCell(items, perf.id, targetCol = 2, targetRow = 0, columns = 4)
+        assertEquals(2, items.first().gridCol)
+        assertEquals(0, items.first().gridRow)
+
+        items = HomeWorkspaceMutations.resizeItem(items, perf.id, newColSpan = 4, newRowSpan = 1, columns = 4)
+        assertEquals(4, items.first().colSpan)
+        assertEquals(1, items.first().rowSpan)
+        assertEquals(0, items.first().gridCol)
+    }
 }

@@ -12,6 +12,9 @@ interface HomeItemDao {
     @Query("SELECT * FROM home_items ORDER BY pageIndex ASC, orderIndex ASC")
     fun getHomeItems(): Flow<List<HomeItemEntity>>
 
+    @Query("SELECT * FROM home_items WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): HomeItemEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertHomeItem(item: HomeItemEntity)
 

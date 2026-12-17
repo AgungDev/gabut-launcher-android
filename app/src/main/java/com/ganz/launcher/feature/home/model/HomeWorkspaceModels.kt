@@ -11,7 +11,8 @@ enum class HomeItemType {
     CLOCK_WIDGET,
     FAVORITES_WIDGET,
     RECENTS_WIDGET,
-    LOCK_SCREEN_WIDGET
+    LOCK_SCREEN_WIDGET,
+    PERFORMANCE_WIDGET
 }
 
 @Immutable

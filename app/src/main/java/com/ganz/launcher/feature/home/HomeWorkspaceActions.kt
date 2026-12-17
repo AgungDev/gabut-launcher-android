@@ -252,6 +252,25 @@ object HomeWorkspaceMutations {
         return currentItems + lockItem
     }
 
+    fun addPerformanceWidget(
+        currentItems: List<HomeWorkspaceItem>,
+        pageIndex: Int
+    ): List<HomeWorkspaceItem> {
+        val nextOrder = (currentItems.maxOfOrNull { it.orderIndex } ?: -1) + 1
+        val perfItem = HomeWorkspaceItem(
+            id = UUID.randomUUID().toString(),
+            type = HomeItemType.PERFORMANCE_WIDGET,
+            pageIndex = pageIndex,
+            colSpan = 2,
+            rowSpan = 1,
+            orderIndex = nextOrder,
+            gridCol = -1,
+            gridRow = -1,
+            widgetLabel = "Cek Performa"
+        )
+        return currentItems + perfItem
+    }
+
     fun resizeItem(
         currentItems: List<HomeWorkspaceItem>,
         itemId: String,

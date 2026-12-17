@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -58,6 +59,7 @@ fun AppPickerDialog(
     title: String,
     installedApps: List<AppInfo>,
     initialSelectedPackages: Set<String> = emptySet(),
+    lockedPackages: Set<String> = emptySet(),
     showFolderNameInput: Boolean = false,
     initialFolderName: String = "Folder Baru",
     confirmLabel: String = "Tambahkan",
@@ -67,7 +69,7 @@ fun AppPickerDialog(
     val colors = LocalCustomColors.current
     var searchQuery by remember { mutableStateOf("") }
     var folderName by remember { mutableStateOf(initialFolderName) }
-    var selectedPackages by remember { mutableStateOf(initialSelectedPackages) }
+    var selectedPackages by remember { mutableStateOf(initialSelectedPackages + lockedPackages) }
 
     val filteredApps = remember(installedApps, searchQuery) {
         val q = searchQuery.trim().lowercase(Locale.ROOT)
@@ -231,7 +233,8 @@ fun AppPickerDialog(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(filteredApps, key = { it.packageName }) { app ->
-                        val isSelected = selectedPackages.contains(app.packageName)
+                        val isLocked = lockedPackages.contains(app.packageName)
+                        val isSelected = isLocked || selectedPackages.contains(app.packageName)
                         Column(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(14.dp))
@@ -245,6 +248,7 @@ fun AppPickerDialog(
                                     shape = RoundedCornerShape(14.dp)
                                 )
                                 .clickable {
+                                    if (isLocked) return@clickable
                                     selectedPackages = if (isSelected) {
                                         selectedPackages - app.packageName
                                     } else {
@@ -270,14 +274,14 @@ fun AppPickerDialog(
                                         modifier = Modifier
                                             .size(18.dp)
                                             .clip(CircleShape)
-                                            .background(colors.accentCyan),
+                                            .background(if (isLocked) colors.primaryViolet else colors.accentCyan),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Default.Check,
-                                            contentDescription = "Terpilih",
-                                            tint = Color.Black,
-                                            modifier = Modifier.size(12.dp)
+                                            imageVector = if (isLocked) Icons.Default.Lock else Icons.Default.Check,
+                                            contentDescription = if (isLocked) "Tersemat tetap" else "Terpilih",
+                                            tint = if (isLocked) Color.White else Color.Black,
+                                            modifier = Modifier.size(11.dp)
                                         )
                                     }
                                 }

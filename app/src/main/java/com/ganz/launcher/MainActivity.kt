@@ -54,6 +54,7 @@ import com.ganz.launcher.core.platform.AppWidgetHostManager
 import com.ganz.launcher.core.platform.InstalledWidgetOption
 import com.ganz.launcher.core.platform.LockScreenScheduler
 import com.ganz.launcher.core.platform.PackageManagerHelper
+import com.ganz.launcher.core.platform.PinnedFavorites
 import com.ganz.launcher.data.LauncherThemeSettings
 import com.ganz.launcher.data.repository.LauncherRepository
 import com.ganz.launcher.feature.home.HomeAppDrawerContainer
@@ -126,13 +127,19 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestLockPermission() {
-        if (lockScreenScheduler.usesAccessibilityLock()) {
+        if (!lockScreenScheduler.isSupportedOnDevice()) {
             Toast.makeText(
                 this,
-                "Aktifkan 'GABUT Auto Kunci Layar' di menu Aksesibilitas",
-                Toast.LENGTH_LONG
+                "Fitur Kunci Layar memerlukan minimal Android 9",
+                Toast.LENGTH_SHORT
             ).show()
+            return
         }
+        Toast.makeText(
+            this,
+            "Aktifkan 'GABUT Auto Kunci Layar' di menu Aksesibilitas",
+            Toast.LENGTH_LONG
+        ).show()
         lockPermissionLauncher.launch(lockScreenScheduler.createEnableLockPermissionIntent())
     }
 
@@ -275,6 +282,9 @@ class MainActivity : ComponentActivity() {
 
             val themeSettings by repository.themeSettingsFlow.collectAsState(initial = LauncherThemeSettings())
             val favorites by repository.favoritesFlow.collectAsState(initial = emptySet())
+            val effectiveFavorites = remember(favorites, installedApps) {
+                PinnedFavorites.mergeFavoritePackages(favorites, installedApps)
+            }
             val recents by repository.recentsFlow.collectAsState(initial = emptyList())
             val homeItems by repository.homeItemsFlow.collectAsState(initial = emptyList<HomeWorkspaceItem>())
             val lockScheduleState by lockScreenScheduler.scheduleState.collectAsState()
@@ -330,6 +340,7 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(Unit) {
                 withContext(Dispatchers.IO) {
                     val apps = PackageManagerHelper.getInstalledApps(applicationContext, appContainer.appIconCache)
+                    repository.seedDefaultGameFolderIfNeeded(apps)
                     withContext(Dispatchers.Main) {
                         installedApps = apps
                     }
@@ -341,6 +352,13 @@ class MainActivity : ComponentActivity() {
                     override fun onReceive(context: Context?, intent: Intent?) {
                         scope.launch(Dispatchers.IO) {
                             val apps = PackageManagerHelper.getInstalledApps(applicationContext, appContainer.appIconCache)
+                            if (
+                                intent?.action == Intent.ACTION_PACKAGE_ADDED &&
+                                !intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)
+                            ) {
+                                val addedPkg = intent.data?.schemeSpecificPart.orEmpty()
+                                repository.syncNewGameToDefaultFolderIfPresent(addedPkg, apps)
+                            }
                             withContext(Dispatchers.Main) {
                                 installedApps = apps
                             }
@@ -439,7 +457,7 @@ class MainActivity : ComponentActivity() {
                                 topPadding = statusBarTopDp,
                                 bottomPadding = navBarBottomDp,
                                 installedApps = installedApps,
-                                favoritePackageNames = favorites,
+                                favoritePackageNames = effectiveFavorites,
                                 recentPackageNames = recents,
                                 homeItems = homeItems,
                                 lockScheduleState = lockScheduleState,
@@ -458,7 +476,13 @@ class MainActivity : ComponentActivity() {
                                     requestLockPermission()
                                 },
                                 onScheduleLock = { hour, minute ->
-                                    if (lockScreenScheduler.isLockPermissionGranted()) {
+                                    if (!lockScreenScheduler.isSupportedOnDevice()) {
+                                        Toast.makeText(
+                                            this@MainActivity,
+                                            "Fitur Kunci Layar memerlukan minimal Android 9",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    } else if (lockScreenScheduler.isLockPermissionGranted()) {
                                         lockScreenScheduler.scheduleLockAt(hour, minute)
                                     } else {
                                         pendingLockSchedule = hour to minute
@@ -470,7 +494,13 @@ class MainActivity : ComponentActivity() {
                                     lockScreenScheduler.cancelSchedule()
                                 },
                                 onLockNow = {
-                                    if (!lockScreenScheduler.lockScreenNow()) {
+                                    if (!lockScreenScheduler.isSupportedOnDevice()) {
+                                        Toast.makeText(
+                                            this@MainActivity,
+                                            "Fitur Kunci Layar memerlukan minimal Android 9",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    } else if (!lockScreenScheduler.lockScreenNow()) {
                                         pendingLockSchedule = null
                                         pendingImmediateLock = true
                                         requestLockPermission()
@@ -496,12 +526,35 @@ class MainActivity : ComponentActivity() {
                                     scope.launch { repository.addRecentApp(pkg) }
                                 },
                                 onToggleFavorite = { pkg ->
-                                    scope.launch {
-                                        if (favorites.contains(pkg)) {
-                                            repository.removeFavorite(pkg)
-                                        } else {
-                                            repository.addFavorite(pkg)
+                                    if (PinnedFavorites.isPinnedPackage(pkg)) {
+                                        Toast.makeText(
+                                            this@MainActivity,
+                                            "Aplikasi ini tersemat tetap di favorit",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    } else {
+                                        scope.launch {
+                                            if (favorites.contains(pkg)) {
+                                                repository.removeFavorite(pkg)
+                                            } else {
+                                                repository.addFavorite(pkg)
+                                            }
                                         }
+                                    }
+                                },
+                                onSetFavorites = { pkgs ->
+                                    val merged = PinnedFavorites.mergeFavoritePackages(pkgs, installedApps)
+                                    scope.launch { repository.setFavorites(merged) }
+                                },
+                                onRemoveFavorite = { pkg ->
+                                    if (PinnedFavorites.isPinnedPackage(pkg)) {
+                                        Toast.makeText(
+                                            this@MainActivity,
+                                            "Aplikasi ini tersemat tetap di favorit",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    } else {
+                                        scope.launch { repository.removeFavorite(pkg) }
                                     }
                                 },
                                 onAppDrawerStateChanged = { isOpen ->
