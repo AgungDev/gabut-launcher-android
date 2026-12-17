@@ -10,6 +10,7 @@
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
 
     <uses-permission
         android:name="android.permission.READ_MEDIA_IMAGES"
@@ -58,6 +59,25 @@
                 <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
             </intent-filter>
         </receiver>
+
+        <!-- Alarm Receiver for Scheduled Auto-Lock Screen Widget -->
+        <receiver
+            android:name=".core.platform.LockScreenAlarmReceiver"
+            android:exported="false" />
+
+        <!-- Accessibility Service for Biometric-Friendly Screen Lock (Android 9+) -->
+        <service
+            android:name=".core.platform.LockScreenAccessibilityService"
+            android:label="@string/lock_accessibility_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/lock_accessibility_service_config" />
+        </service>
 
     </application>
 

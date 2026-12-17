@@ -214,4 +214,23 @@ class HomeWorkspaceTest {
         items = HomeWorkspaceMutations.moveItemToPage(items, recents.id, targetPageIndex = 1)
         assertEquals(1, items.first().pageIndex)
     }
+
+    @Test
+    fun lockScreenWidget_defaultsTo2x1AndCanBeMovedAndResized() {
+        var items = HomeWorkspaceMutations.addLockScreenWidget(emptyList(), pageIndex = 0)
+        assertEquals(1, items.size)
+        val lock = items.first()
+        assertEquals(HomeItemType.LOCK_SCREEN_WIDGET, lock.type)
+        assertEquals(2, lock.colSpan)
+        assertEquals(1, lock.rowSpan)
+
+        items = HomeWorkspaceMutations.moveItemToCell(items, lock.id, targetCol = 2, targetRow = 1, columns = 4)
+        assertEquals(2, items.first().gridCol)
+        assertEquals(1, items.first().gridRow)
+
+        items = HomeWorkspaceMutations.resizeItem(items, lock.id, newColSpan = 4, newRowSpan = 1, columns = 4)
+        assertEquals(4, items.first().colSpan)
+        assertEquals(1, items.first().rowSpan)
+        assertEquals(0, items.first().gridCol)
+    }
 }

@@ -57,6 +57,7 @@ import com.ganz.launcher.core.design.theme.LocalCustomColors
 import com.ganz.launcher.core.design.theme.ModernBlurPanel
 import com.ganz.launcher.core.platform.AppInfo
 import com.ganz.launcher.core.platform.AppWidgetHostManager
+import com.ganz.launcher.core.platform.LockScheduleState
 import com.ganz.launcher.feature.home.model.GridPlacement
 import com.ganz.launcher.feature.home.model.HomeGridSpec
 import com.ganz.launcher.feature.home.model.HomeItemType
@@ -65,6 +66,7 @@ import com.ganz.launcher.feature.home.model.packGridItems
 import com.ganz.launcher.feature.home.widgets.appwidget.AppWidget
 import com.ganz.launcher.feature.home.widgets.clock.ClockWidget
 import com.ganz.launcher.feature.home.widgets.favorites.FavoritesWidget
+import com.ganz.launcher.feature.home.widgets.lockscreen.LockScreenWidget
 import com.ganz.launcher.feature.home.widgets.recents.RecentsWidget
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -82,6 +84,8 @@ fun HomeWorkspaceGrid(
     appsByPackage: Map<String, AppInfo>,
     favoriteApps: List<AppInfo>,
     recentApps: List<AppInfo>,
+    lockScheduleState: LockScheduleState,
+    isDeviceAdminActive: Boolean,
     appWidgetHostManager: AppWidgetHostManager,
     isEditMode: Boolean,
     isFirstAndOnlyEmptyPage: Boolean,
@@ -91,6 +95,10 @@ fun HomeWorkspaceGrid(
     onMoveItemToCell: (HomeWorkspaceItem, Int, Int) -> Unit,
     onLaunchApp: (String) -> Unit,
     onOpenFolder: (HomeWorkspaceItem) -> Unit,
+    onOpenLockScheduleDialog: () -> Unit,
+    onQuickLockNow: () -> Unit,
+    onCancelLockSchedule: () -> Unit,
+    onLockCountdownExpired: () -> Unit,
     onLongClickItem: (HomeWorkspaceItem) -> Unit,
     onSelectResizeItem: (HomeWorkspaceItem) -> Unit,
     onResizeItem: (HomeWorkspaceItem, Int, Int) -> Unit,
@@ -524,6 +532,28 @@ fun HomeWorkspaceGrid(
                                             recentApps = recentApps,
                                             isEditMode = isEditMode,
                                             onLaunchApp = onLaunchApp,
+                                            onDelete = { onRemoveItem(item) }
+                                        )
+                                    }
+
+                                    HomeItemType.LOCK_SCREEN_WIDGET -> {
+                                        LockScreenWidget(
+                                            item = item,
+                                            scheduleState = lockScheduleState,
+                                            isDeviceAdminActive = isDeviceAdminActive,
+                                            cellWidthDp = gridSpec.cellWidth,
+                                            cellHeightDp = gridSpec.cellHeight,
+                                            maxColumns = gridSpec.columns,
+                                            isEditMode = isEditMode,
+                                            isSelectedForResize = selectedResizeItemId == item.id,
+                                            onOpenScheduleDialog = onOpenLockScheduleDialog,
+                                            onQuickLockNow = onQuickLockNow,
+                                            onCancelSchedule = onCancelLockSchedule,
+                                            onCountdownExpired = onLockCountdownExpired,
+                                            onSelectResize = { onSelectResizeItem(item) },
+                                            onResizeBySpan = { newCol, newRow ->
+                                                onResizeItem(item, newCol, newRow)
+                                            },
                                             onDelete = { onRemoveItem(item) }
                                         )
                                     }

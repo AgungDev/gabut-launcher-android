@@ -28,7 +28,7 @@ import com.ganz.launcher.data.db.entity.WidgetConfigEntity
         WidgetConfigEntity::class,
         HomeItemEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class LauncherDatabase : RoomDatabase() {
@@ -61,6 +61,12 @@ abstract class LauncherDatabase : RoomDatabase() {
                 "(`id`, `itemType`, `pageIndex`, `colSpan`, `rowSpan`, `orderIndex`, `gridCol`, `gridRow`, " +
                 "`packageName`, `folderTitle`, `folderPackagesCsv`, `appWidgetId`, `widgetProviderComponent`, `widgetLabel`) " +
                 "VALUES ('default_gabut_recents', 'RECENTS_WIDGET', 0, 4, 1, -1, 0, 2, '', '', '', -1, '', 'Aplikasi Terbaru')"
+
+        private const val INSERT_DEFAULT_LOCK_SCREEN_SQL =
+            "INSERT OR IGNORE INTO `home_items` " +
+                "(`id`, `itemType`, `pageIndex`, `colSpan`, `rowSpan`, `orderIndex`, `gridCol`, `gridRow`, " +
+                "`packageName`, `folderTitle`, `folderPackagesCsv`, `appWidgetId`, `widgetProviderComponent`, `widgetLabel`) " +
+                "VALUES ('default_gabut_lock_screen', 'LOCK_SCREEN_WIDGET', 0, 2, 1, -2, 2, 1, '', '', '', -1, '', 'Kunci Layar')"
 
         private val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -118,6 +124,12 @@ abstract class LauncherDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(INSERT_DEFAULT_LOCK_SCREEN_SQL)
+            }
+        }
+
         fun getInstance(context: Context): LauncherDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -125,7 +137,7 @@ abstract class LauncherDatabase : RoomDatabase() {
                     LauncherDatabase::class.java,
                     "gabut_launcher.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                     .addCallback(
                         object : Callback() {
                             override fun onCreate(db: SupportSQLiteDatabase) {
@@ -167,6 +179,7 @@ abstract class LauncherDatabase : RoomDatabase() {
 
                 db.execSQL(INSERT_DEFAULT_CLOCK_SQL)
                 db.execSQL(INSERT_DEFAULT_FAVORITES_SQL)
+                db.execSQL(INSERT_DEFAULT_LOCK_SCREEN_SQL)
                 db.execSQL(INSERT_DEFAULT_RECENTS_SQL)
             } catch (_: Exception) {
                 // Fail gracefully

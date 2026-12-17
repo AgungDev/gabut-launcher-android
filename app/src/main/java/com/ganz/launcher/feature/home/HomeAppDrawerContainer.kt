@@ -27,6 +27,7 @@ import com.ganz.launcher.core.platform.AppIconCache
 import com.ganz.launcher.core.platform.AppInfo
 import com.ganz.launcher.core.platform.AppWidgetHostManager
 import com.ganz.launcher.core.platform.InstalledWidgetOption
+import com.ganz.launcher.core.platform.LockScheduleState
 import com.ganz.launcher.core.platform.NotificationShadeHelper
 import com.ganz.launcher.feature.appdrawer.AppDrawerView
 import com.ganz.launcher.feature.home.model.HomeWorkspaceItem
@@ -42,10 +43,17 @@ fun HomeAppDrawerContainer(
     favoritePackageNames: Set<String>,
     recentPackageNames: List<String> = emptyList(),
     homeItems: List<HomeWorkspaceItem>,
+    lockScheduleState: LockScheduleState = LockScheduleState(),
+    isDeviceAdminActive: Boolean = false,
     appWidgetHostManager: AppWidgetHostManager,
     appIconCache: AppIconCache,
     onSaveHomeItems: (List<HomeWorkspaceItem>) -> Unit,
     onRequestAddAppWidget: (InstalledWidgetOption, Int) -> Unit,
+    onRequestDeviceAdmin: () -> Unit = {},
+    onScheduleLock: (hour: Int, minute: Int) -> Unit = { _, _ -> },
+    onCancelLockSchedule: () -> Unit = {},
+    onLockNow: () -> Unit = {},
+    onLockCountdownExpired: () -> Unit = {},
     onAddAppToHomeFromDrawer: (String) -> Unit,
     isAppDrawerRequested: Boolean,
     onOpenSettings: () -> Unit,
@@ -198,10 +206,17 @@ fun HomeAppDrawerContainer(
                     favoritePackageNames = favoritePackageNames,
                     recentPackageNames = recentPackageNames,
                     homeItems = homeItems,
+                    lockScheduleState = lockScheduleState,
+                    isDeviceAdminActive = isDeviceAdminActive,
                     appWidgetHostManager = appWidgetHostManager,
                     appIconCache = appIconCache,
                     onSaveHomeItems = onSaveHomeItems,
                     onRequestAddAppWidget = onRequestAddAppWidget,
+                    onRequestDeviceAdmin = onRequestDeviceAdmin,
+                    onScheduleLock = onScheduleLock,
+                    onCancelLockSchedule = onCancelLockSchedule,
+                    onLockNow = onLockNow,
+                    onLockCountdownExpired = onLockCountdownExpired,
                     onOpenAppDrawer = { animateToTarget(1f) },
                     onOpenSettings = onOpenSettings,
                     onLaunchApp = onLaunchApp,

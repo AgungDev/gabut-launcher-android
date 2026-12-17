@@ -3,6 +3,7 @@ package com.ganz.launcher.di
 import android.content.Context
 import com.ganz.launcher.core.platform.AppIconCache
 import com.ganz.launcher.core.platform.AppWidgetHostManager
+import com.ganz.launcher.core.platform.LockScreenScheduler
 import com.ganz.launcher.data.db.LauncherDatabase
 import com.ganz.launcher.data.repository.LauncherRepository
 import com.ganz.launcher.feature.weather.WeatherService
@@ -14,6 +15,7 @@ interface AppContainer {
     val weatherService: WeatherService
     val appIconCache: AppIconCache
     val appWidgetHostManager: AppWidgetHostManager
+    val lockScreenScheduler: LockScreenScheduler
 }
 
 object AppContainerProvider {

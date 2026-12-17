@@ -52,6 +52,7 @@ import com.ganz.launcher.core.design.theme.parseColorSafely
 import com.ganz.launcher.core.platform.AppInfo
 import com.ganz.launcher.core.platform.AppWidgetHostManager
 import com.ganz.launcher.core.platform.InstalledWidgetOption
+import com.ganz.launcher.core.platform.LockScreenScheduler
 import com.ganz.launcher.core.platform.PackageManagerHelper
 import com.ganz.launcher.data.LauncherThemeSettings
 import com.ganz.launcher.data.repository.LauncherRepository
@@ -82,8 +83,58 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var repository: LauncherRepository
     private lateinit var appWidgetHostManager: AppWidgetHostManager
+    private lateinit var lockScreenScheduler: LockScreenScheduler
     private val currentScreenState = mutableIntStateOf(SCREEN_HOME)
+    private val isDeviceAdminActiveState = mutableStateOf(false)
     private var pendingWidgetRequest: PendingWidgetRequest? = null
+    private var pendingLockSchedule: Pair<Int, Int>? = null
+    private var pendingImmediateLock: Boolean = false
+
+    private val lockPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        handleLockPermissionReturn()
+    }
+
+    private fun handleLockPermissionReturn() {
+        if (!::lockScreenScheduler.isInitialized) return
+        val active = lockScreenScheduler.isLockPermissionGranted()
+        isDeviceAdminActiveState.value = active
+        val pendingTime = pendingLockSchedule
+        val immediate = pendingImmediateLock
+        pendingLockSchedule = null
+        pendingImmediateLock = false
+
+        if (active) {
+            if (pendingTime != null) {
+                lockScreenScheduler.scheduleLockAt(pendingTime.first, pendingTime.second)
+                Toast.makeText(
+                    this,
+                    String.format(java.util.Locale.US, "Kunci layar dijadwalkan pukul %02d:%02d", pendingTime.first, pendingTime.second),
+                    Toast.LENGTH_SHORT
+                ).show()
+            } else if (immediate) {
+                lockScreenScheduler.lockScreenNow()
+            }
+        } else if (pendingTime != null || immediate) {
+            Toast.makeText(
+                this,
+                "Aktifkan 'GABUT Auto Kunci Layar' di Aksesibilitas agar kunci layar berjalan tanpa meminta sandi ulang",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    private fun requestLockPermission() {
+        if (lockScreenScheduler.usesAccessibilityLock()) {
+            Toast.makeText(
+                this,
+                "Aktifkan 'GABUT Auto Kunci Layar' di menu Aksesibilitas",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+        lockPermissionLauncher.launch(lockScreenScheduler.createEnableLockPermissionIntent())
+    }
 
     private val bindWidgetLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -101,6 +152,14 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         if (::appWidgetHostManager.isInitialized) {
             appWidgetHostManager.startListening()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::lockScreenScheduler.isInitialized) {
+            isDeviceAdminActiveState.value = lockScreenScheduler.isLockPermissionGranted()
+            lockScreenScheduler.refreshState()
         }
     }
 
@@ -195,6 +254,8 @@ class MainActivity : ComponentActivity() {
         val appContainer = com.ganz.launcher.di.AppContainerProvider.getContainer(applicationContext)
         repository = appContainer.repository
         appWidgetHostManager = appContainer.appWidgetHostManager
+        lockScreenScheduler = appContainer.lockScreenScheduler
+        isDeviceAdminActiveState.value = lockScreenScheduler.isLockPermissionGranted()
         appWidgetHostManager.startListening()
 
         setContent {
@@ -209,12 +270,14 @@ class MainActivity : ComponentActivity() {
             }
 
             var currentScreen by remember { currentScreenState }
+            val isDeviceAdminActive by remember { isDeviceAdminActiveState }
             var installedApps by remember { mutableStateOf<List<AppInfo>>(emptyList()) }
 
             val themeSettings by repository.themeSettingsFlow.collectAsState(initial = LauncherThemeSettings())
             val favorites by repository.favoritesFlow.collectAsState(initial = emptySet())
             val recents by repository.recentsFlow.collectAsState(initial = emptyList())
             val homeItems by repository.homeItemsFlow.collectAsState(initial = emptyList<HomeWorkspaceItem>())
+            val lockScheduleState by lockScreenScheduler.scheduleState.collectAsState()
 
             val customColors = remember(themeSettings) {
                 CustomLauncherColors(
@@ -379,6 +442,8 @@ class MainActivity : ComponentActivity() {
                                 favoritePackageNames = favorites,
                                 recentPackageNames = recents,
                                 homeItems = homeItems,
+                                lockScheduleState = lockScheduleState,
+                                isDeviceAdminActive = isDeviceAdminActive,
                                 appWidgetHostManager = appWidgetHostManager,
                                 appIconCache = appContainer.appIconCache,
                                 onSaveHomeItems = { updatedItems ->
@@ -386,6 +451,33 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onRequestAddAppWidget = { option, targetPage ->
                                     startAddAppWidgetFlow(option, targetPage)
+                                },
+                                onRequestDeviceAdmin = {
+                                    pendingLockSchedule = null
+                                    pendingImmediateLock = false
+                                    requestLockPermission()
+                                },
+                                onScheduleLock = { hour, minute ->
+                                    if (lockScreenScheduler.isLockPermissionGranted()) {
+                                        lockScreenScheduler.scheduleLockAt(hour, minute)
+                                    } else {
+                                        pendingLockSchedule = hour to minute
+                                        pendingImmediateLock = false
+                                        requestLockPermission()
+                                    }
+                                },
+                                onCancelLockSchedule = {
+                                    lockScreenScheduler.cancelSchedule()
+                                },
+                                onLockNow = {
+                                    if (!lockScreenScheduler.lockScreenNow()) {
+                                        pendingLockSchedule = null
+                                        pendingImmediateLock = true
+                                        requestLockPermission()
+                                    }
+                                },
+                                onLockCountdownExpired = {
+                                    lockScreenScheduler.triggerScheduledLockIfDue()
                                 },
                                 onAddAppToHomeFromDrawer = { pkg ->
                                     scope.launch {

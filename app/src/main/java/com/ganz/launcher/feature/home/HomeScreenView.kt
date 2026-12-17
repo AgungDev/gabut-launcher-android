@@ -47,6 +47,7 @@ import com.ganz.launcher.core.platform.AppIconCache
 import com.ganz.launcher.core.platform.AppInfo
 import com.ganz.launcher.core.platform.AppWidgetHostManager
 import com.ganz.launcher.core.platform.InstalledWidgetOption
+import com.ganz.launcher.core.platform.LockScheduleState
 import com.ganz.launcher.feature.home.components.HomeDockBar
 import com.ganz.launcher.feature.home.components.HomeEditActionBar
 import com.ganz.launcher.feature.home.components.HomeHeaderBar
@@ -60,6 +61,7 @@ import com.ganz.launcher.feature.home.dialogs.HomeItemActionDialog
 import com.ganz.launcher.feature.home.model.HomeItemType
 import com.ganz.launcher.feature.home.model.HomeWorkspaceItem
 import com.ganz.launcher.feature.home.model.computeHomeGridSpec
+import com.ganz.launcher.feature.home.widgets.lockscreen.LockScheduleDialog
 import kotlinx.coroutines.launch
 
 private enum class TouchGestureMode {
@@ -84,10 +86,17 @@ fun HomeScreenView(
     favoritePackageNames: Set<String> = emptySet(),
     recentPackageNames: List<String> = emptyList(),
     homeItems: List<HomeWorkspaceItem>,
+    lockScheduleState: LockScheduleState = LockScheduleState(),
+    isDeviceAdminActive: Boolean = false,
     appWidgetHostManager: AppWidgetHostManager,
     appIconCache: AppIconCache,
     onSaveHomeItems: (List<HomeWorkspaceItem>) -> Unit,
     onRequestAddAppWidget: (InstalledWidgetOption, Int) -> Unit,
+    onRequestDeviceAdmin: () -> Unit = {},
+    onScheduleLock: (hour: Int, minute: Int) -> Unit = { _, _ -> },
+    onCancelLockSchedule: () -> Unit = {},
+    onLockNow: () -> Unit = {},
+    onLockCountdownExpired: () -> Unit = {},
     onOpenAppDrawer: () -> Unit,
     onOpenSettings: () -> Unit,
     onLaunchApp: (String) -> Unit,
@@ -120,6 +129,7 @@ fun HomeScreenView(
     var actionDialogItemId by remember { mutableStateOf<String?>(null) }
 
     var showWidgetPicker by remember { mutableStateOf(false) }
+    var showLockScheduleDialog by remember { mutableStateOf(false) }
     var appPickerMode by remember { mutableStateOf<AppPickerMode?>(null) }
     var appPickerTargetId by remember { mutableStateOf<String?>(null) }
 
@@ -249,7 +259,7 @@ fun HomeScreenView(
     }
 
     val blurRadius by animateDpAsState(
-        targetValue = if (openFolder != null) 18.dp else 0.dp,
+        targetValue = if (openFolder != null || showLockScheduleDialog) 18.dp else 0.dp,
         animationSpec = tween(durationMillis = 220),
         label = "home_backdrop_blur"
     )
@@ -327,6 +337,8 @@ fun HomeScreenView(
                             appsByPackage = appsByPackage,
                             favoriteApps = favoriteApps,
                             recentApps = recentApps,
+                            lockScheduleState = lockScheduleState,
+                            isDeviceAdminActive = isDeviceAdminActive,
                             appWidgetHostManager = appWidgetHostManager,
                             isEditMode = isEditMode,
                             isFirstAndOnlyEmptyPage = homeItems.isEmpty() && pageIndex == 0,
@@ -346,6 +358,10 @@ fun HomeScreenView(
                             },
                             onLaunchApp = onLaunchApp,
                             onOpenFolder = { folder -> openFolderId = folder.id },
+                            onOpenLockScheduleDialog = { showLockScheduleDialog = true },
+                            onQuickLockNow = onLockNow,
+                            onCancelLockSchedule = onCancelLockSchedule,
+                            onLockCountdownExpired = onLockCountdownExpired,
                             onLongClickItem = { item ->
                                 isEditMode = true
                                 actionDialogItemId = item.id
@@ -528,7 +544,8 @@ fun HomeScreenView(
                     HomeItemType.FOLDER -> openFolderId = item.id
                     HomeItemType.APP_WIDGET,
                     HomeItemType.CLOCK_WIDGET,
-                    HomeItemType.FAVORITES_WIDGET -> selectedResizeItemId = item.id
+                    HomeItemType.FAVORITES_WIDGET,
+                    HomeItemType.LOCK_SCREEN_WIDGET -> selectedResizeItemId = item.id
                     HomeItemType.RECENTS_WIDGET -> Unit
                 }
             },
@@ -539,7 +556,8 @@ fun HomeScreenView(
                     }
                     HomeItemType.APP_WIDGET,
                     HomeItemType.CLOCK_WIDGET,
-                    HomeItemType.FAVORITES_WIDGET -> {
+                    HomeItemType.FAVORITES_WIDGET,
+                    HomeItemType.LOCK_SCREEN_WIDGET -> {
                         selectedResizeItemId = item.id
                     }
                     HomeItemType.APP,
@@ -687,9 +705,37 @@ fun HomeScreenView(
                     )
                 )
             },
+            onSelectLockScreenWidget = {
+                showWidgetPicker = false
+                onSaveHomeItems(
+                    HomeWorkspaceMutations.addLockScreenWidget(
+                        currentItems = homeItems,
+                        pageIndex = pagerState.currentPage
+                    )
+                )
+            },
             onSelectWidget = { option ->
                 showWidgetPicker = false
                 onRequestAddAppWidget(option, pagerState.currentPage)
+            }
+        )
+    }
+
+    // Modern Blurred Lock Screen Schedule Dialog
+    if (showLockScheduleDialog) {
+        LockScheduleDialog(
+            scheduleState = lockScheduleState,
+            isDeviceAdminActive = isDeviceAdminActive,
+            onDismiss = { showLockScheduleDialog = false },
+            onRequestDeviceAdmin = onRequestDeviceAdmin,
+            onScheduleLock = { hour, minute ->
+                showLockScheduleDialog = false
+                onScheduleLock(hour, minute)
+            },
+            onCancelSchedule = onCancelLockSchedule,
+            onLockNow = {
+                showLockScheduleDialog = false
+                onLockNow()
             }
         )
     }

@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">GABUT</string>
+    <string name="lock_accessibility_label">GABUT Auto Kunci Layar</string>
+    <string name="lock_accessibility_description">Digunakan oleh GABUT Launcher untuk mematikan dan mengunci layar secara otomatis sesuai jadwal tanpa mematikan sidik jari atau face unlock.</string>
 </resources>

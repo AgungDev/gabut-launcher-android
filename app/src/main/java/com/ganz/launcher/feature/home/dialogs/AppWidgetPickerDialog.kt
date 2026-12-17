@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.LockClock
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Widgets
@@ -76,6 +77,7 @@ fun AppWidgetPickerDialog(
     onSelectClockWidget: () -> Unit,
     onSelectFavoritesWidget: () -> Unit,
     onSelectRecentsWidget: () -> Unit,
+    onSelectLockScreenWidget: () -> Unit,
     onSelectWidget: (InstalledWidgetOption) -> Unit
 ) {
     val colors = LocalCustomColors.current
@@ -225,7 +227,11 @@ fun AppWidgetPickerDialog(
                     val q = searchQuery.trim().lowercase(Locale.ROOT)
                     q.isEmpty() || listOf("terbaru", "recent", "riwayat", "aplikasi", "gabut").any { it.contains(q) || q.contains(it) }
                 }
-                val hasMatchingGabutWidgets = clockMatchesSearch || favoritesMatchesSearch || recentsMatchesSearch
+                val lockMatchesSearch = remember(searchQuery) {
+                    val q = searchQuery.trim().lowercase(Locale.ROOT)
+                    q.isEmpty() || listOf("kunci", "lock", "layar", "timer", "countdown", "tidur", "sleep", "gabut").any { it.contains(q) || q.contains(it) }
+                }
+                val hasMatchingGabutWidgets = clockMatchesSearch || favoritesMatchesSearch || recentsMatchesSearch || lockMatchesSearch
 
                 when {
                     isLoading -> {
@@ -280,9 +286,11 @@ fun AppWidgetPickerDialog(
                                         showClock = clockMatchesSearch,
                                         showFavorites = favoritesMatchesSearch,
                                         showRecents = recentsMatchesSearch,
+                                        showLockScreen = lockMatchesSearch,
                                         onSelectClock = onSelectClockWidget,
                                         onSelectFavorites = onSelectFavoritesWidget,
-                                        onSelectRecents = onSelectRecentsWidget
+                                        onSelectRecents = onSelectRecentsWidget,
+                                        onSelectLockScreen = onSelectLockScreenWidget
                                     )
                                 }
                             }
@@ -456,9 +464,11 @@ private fun GabutBuiltInWidgetsSection(
     showClock: Boolean,
     showFavorites: Boolean,
     showRecents: Boolean,
+    showLockScreen: Boolean,
     onSelectClock: () -> Unit,
     onSelectFavorites: () -> Unit,
-    onSelectRecents: () -> Unit
+    onSelectRecents: () -> Unit,
+    onSelectLockScreen: () -> Unit
 ) {
     val colors = LocalCustomColors.current
     val clockState = rememberClockState()
@@ -620,6 +630,54 @@ private fun GabutBuiltInWidgetsSection(
 
                 Spacer(modifier = Modifier.width(10.dp))
                 AddCircleBadge(contentDescription = "Tambah widget terbaru")
+            }
+        }
+
+        if (showLockScreen) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(colors.glassPanel.copy(alpha = 0.55f))
+                    .clickable(onClick = onSelectLockScreen)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.mainBackground.copy(alpha = 0.5f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.LockClock,
+                        contentDescription = null,
+                        tint = colors.primaryViolet,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Kunci Layar Otomatis",
+                        color = colors.textPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Countdown mati layar sesuai jam pilihan",
+                        color = colors.textSecondary,
+                        fontSize = 10.sp
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    SizeBadgePill(text = "2×1")
+                }
+
+                Spacer(modifier = Modifier.width(10.dp))
+                AddCircleBadge(contentDescription = "Tambah widget kunci layar")
             }
         }
     }

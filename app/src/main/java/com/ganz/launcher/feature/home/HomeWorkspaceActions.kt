@@ -233,6 +233,25 @@ object HomeWorkspaceMutations {
         return currentItems + recentsItem
     }
 
+    fun addLockScreenWidget(
+        currentItems: List<HomeWorkspaceItem>,
+        pageIndex: Int
+    ): List<HomeWorkspaceItem> {
+        val nextOrder = (currentItems.maxOfOrNull { it.orderIndex } ?: -1) + 1
+        val lockItem = HomeWorkspaceItem(
+            id = UUID.randomUUID().toString(),
+            type = HomeItemType.LOCK_SCREEN_WIDGET,
+            pageIndex = pageIndex,
+            colSpan = 2,
+            rowSpan = 1,
+            orderIndex = nextOrder,
+            gridCol = -1,
+            gridRow = -1,
+            widgetLabel = "Kunci Layar"
+        )
+        return currentItems + lockItem
+    }
+
     fun resizeItem(
         currentItems: List<HomeWorkspaceItem>,
         itemId: String,
